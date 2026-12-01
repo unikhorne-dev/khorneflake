@@ -1,0 +1,12 @@
+{
+  "name": "khorneflake",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "demo": "node demo/serve.mjs",
+    "build": "node scripts/build-packages.mjs",
+    "package": "node scripts/package-zip.mjs",
+    "test": "node --test tests/*.test.js"
+  }
+}

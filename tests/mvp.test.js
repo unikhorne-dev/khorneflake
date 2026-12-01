@@ -1,0 +1,624 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { ROLE_PRESETS } from "../extension/shared/config.js";
+import {
+  matchRoute,
+  extractPlayerKeyFromElement,
+  detectCurrentPlayerFromDom,
+  normalizeItemKey
+} from "../extension/shared/selectors.js";
+import { TtlCache } from "../extension/shared/cache.js";
+import {
+  WareraApiClient,
+  adaptLiveMe,
+  adaptLiveCraft,
+  adaptLiveFightCost,
+  adaptLiveMarket,
+  adaptLiveMuster,
+  adaptLiveBattle,
+  adaptLiveWorkforceMoves,
+  adaptLiveContracts,
+  adaptLiveLootRadar
+} from "../extension/shared/api-client.js";
+import {
+  formatCraftSummary,
+  resolveCraftSelection
+} from "../extension/content/modules/craft-overlay.js";
+import { formatMarketSummary } from "../extension/content/modules/market-overlay.js";
+import {
+  getBattleGradeClass,
+  formatHitProfit,
+  computeSideBattleProjection
+} from "../extension/content/modules/battle-overlay.js";
+import {
+  resolveScrapFloor,
+  formatScrapBadge,
+  parseEquipmentOfferPrice
+} from "../extension/content/modules/scrap-overlay.js";
+import {
+  parseCompactNumber,
+  computeAuctionProfit,
+  matchContractRow
+} from "../extension/content/modules/auctions-overlay.js";
+import {
+  parseCaseOddsFromText,
+  computeCaseLuck
+} from "../extension/content/modules/case-odds-overlay.js";
+import { selectBattleLootPills } from "../extension/content/modules/loot-radar-overlay.js";
+import { buildPackages } from "../scripts/build-packages.mjs";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const ROOT = path.resolve(__dirname, "..");
+
+test("manifest.json ist gueltiges Manifest V3 mit minimalen Permissions", () => {
+  const manifestPath = path.join(ROOT, "extension", "manifest.json");
+  const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
+  assert.equal(manifest.manifest_version, 3);
+  assert.deepEqual(manifest.permissions, ["storage"]);
+  assert.ok(!manifest.host_permissions.includes("<all_urls>"));
+  for (const iconPath of Object.values(manifest.icons)) {
+    assert.ok(fs.existsSync(path.join(ROOT, "extension", iconPath)), `Icon fehlt: ${iconPath}`);
+  }
+});
+
+test("matchRoute erkennt Profile, MU, Battle, Craft und Market ueber Pathname und Hash", () => {
+  assert.deepEqual(matchRoute("/user/Valkyrie"), { type: "profile", key: "Valkyrie" });
+  assert.deepEqual(matchRoute("/player/12345"), { type: "profile", key: "12345" });
+  assert.deepEqual(matchRoute("/", "#/unit/iron-vanguard"), { type: "unit", key: "iron-vanguard" });
+  assert.deepEqual(matchRoute("/mu/alpine-guard"), { type: "unit", key: "alpine-guard" });
+  assert.deepEqual(matchRoute("/", "#/battle/east-front-42"), { type: "battle", key: "east-front-42" });
+  assert.deepEqual(matchRoute("/craft"), { type: "craft", key: null });
+  assert.deepEqual(matchRoute("/", "#/companies"), { type: "craft", key: null });
+  assert.deepEqual(matchRoute("/market"), { type: "market", key: null });
+  assert.deepEqual(matchRoute("/world"), { type: "other", key: null });
+});
+
+test("normalizeItemKey und extractPlayerKeyFromElement arbeiten robust", () => {
+  assert.equal(normalizeItemKey("Heavy Ammo "), "heavy_ammo");
+  assert.equal(normalizeItemKey("Q4 Rifle!"), "q4_rifle");
+
+  const fakeAttrEl = {
+    getAttribute: (name) => (name === "data-player-key" ? "ShadowBroker" : null)
+  };
+  assert.equal(extractPlayerKeyFromElement(fakeAttrEl), "ShadowBroker");
+
+  const fakeLinkEl = {
+    getAttribute: (name) => (name === "href" ? "#/user/Mercantil" : null)
+  };
+  assert.equal(extractPlayerKeyFromElement(fakeLinkEl), "Mercantil");
+});
+
+test("TtlCache respektiert Ablaufzeit und maxEntries-Grenze", () => {
+  const cache = new TtlCache(3);
+  cache.set("k", { ok: true }, 1000, 10_000);
+  assert.deepEqual(cache.get("k", 10_500), { hit: true, stale: false, value: { ok: true } });
+  assert.deepEqual(cache.get("k", 11_000), { hit: true, stale: true, value: { ok: true } });
+
+  cache.set("a", 1, 5000, 12_000);
+  cache.set("b", 2, 5000, 12_000);
+  cache.set("c", 3, 5000, 12_000);
+  assert.equal(cache.size(), 3); // "k" war abgelaufen und wurde geprunt
+  cache.set("d", 4, 5000, 12_000);
+  assert.equal(cache.size(), 3); // FIFO-Eviction verhindert unbegrenztes RAM-Wachstum
+});
+
+test("WareraApiClient dedupliziert und cached /api/users/batch Anfragen fuer 24-Hex-IDs", async () => {
+  let batchCalls = 0;
+  const id1 = "aaaaaaaaaaaaaaaaaaaaaaaa";
+  const id2 = "bbbbbbbbbbbbbbbbbbbbbbbb";
+  const fakeFetch = async (url, opts) => {
+    if (url.endsWith("/api/countries")) {
+      return { ok: true, json: async () => ([{ id: "cccccccccccccccccccccccc", name: "Germany" }]) };
+    }
+    if (url.endsWith("/api/mus/index")) {
+      return { ok: true, json: async () => ([{ id: "dddddddddddddddddddddddd", name: "Iron Vanguard" }]) };
+    }
+    batchCalls += 1;
+    assert.ok(url.endsWith("/api/users/batch"));
+    const body = JSON.parse(opts.body);
+    return {
+      ok: true,
+      json: async () => ({
+        users: body.ids.map((id) => ({
+          _id: id,
+          username: id === id1 ? "DemoPlayer" : "OtherPlayer",
+          country: "cccccccccccccccccccccccc",
+          mu: "dddddddddddddddddddddddd",
+          leveling: { level: 48, prestigeLevel: 2410 },
+          skills: { attack: { level: 12 }, production: { level: 2 } }
+        }))
+      })
+    };
+  };
+
+  const client = new WareraApiClient({ fetchImpl: fakeFetch });
+  const settings = { dataMode: "live", apiBaseUrl: "https://warera.unikhorne.dev" };
+
+  const res1 = await client.getPlayersBatch([id1, id1, id2], settings);
+  assert.equal(batchCalls, 1);
+  assert.equal(Object.keys(res1.players).length, 2);
+  assert.equal(res1.players[id1].name, "DemoPlayer");
+  assert.equal(res1.players[id1].build, "war");
+  assert.equal(res1.players[id1].country, "Germany");
+  assert.equal(res1.players[id1].unit_name, "Iron Vanguard");
+
+  const res2 = await client.getPlayersBatch([id1, id2], settings);
+  assert.equal(batchCalls, 1);
+  assert.equal(res2.cachedAll, true);
+});
+
+test("Live-Adapter mappen echte warera.unikhorne.dev Responses korrekt", () => {
+  const me = adaptLiveMe(
+    {
+      ok: true,
+      signals: {
+        id: "aaaaaaaaaaaaaaaaaaaaaaaa",
+        name: "DemoPlayer",
+        level: 48,
+        prestige: 12,
+        points_free: 4,
+        build: { build: "war" },
+        country: { id: "c1", name: "Germany" },
+        mu: { id: "m1", name: "Iron Vanguard" }
+      },
+      now: [{ key: "election", label_text: "Wahl offen", why_text: "Kongress laeuft" }]
+    },
+    "https://warera.unikhorne.dev"
+  );
+  assert.equal(me.player.name, "DemoPlayer");
+  assert.equal(me.player.build, "war");
+  assert.equal(me.alerts.length, 2);
+
+  const craft = adaptLiveCraft(
+    {
+      ready: true,
+      rarities: [
+        {
+          rarity: "epic",
+          label: "Epic",
+          cost: 100,
+          cost_targeted: 120,
+          ev_best: 124,
+          margin: 24,
+          margin_pct: 24.0,
+          per_code: [{ code: "sniper", label: "Sniper", ev_best: 132 }]
+        }
+      ]
+    },
+    "https://warera.unikhorne.dev"
+  );
+  assert.equal(craft.items.epic.margin, 24);
+  assert.equal(craft.items.sniper.random_margin, 32);
+  assert.equal(craft.items.sniper.margin, 12);
+  const sniperSum = formatCraftSummary(craft.items.sniper);
+  assert.equal(sniperSum.randomShortPct, "R +32%");
+  assert.equal(sniperSum.targetedShortPct, "G +10%");
+
+  const market = adaptLiveMarket(
+    { items: [{ code: "steel", label: "Steel", price: 14.2, delta_7d: -0.05 }] },
+    { cases: [{ code: "case2", label: "Case 2", case_price: 80, reference_ev: 92 }] },
+    "https://warera.unikhorne.dev"
+  );
+  assert.equal(market.items.steel.current_price, 14.2);
+  assert.equal(market.items.case2.fair_value_ev, 92);
+
+  const muster = adaptLiveMuster(
+    {
+      id: "m1",
+      name: "Iron Vanguard",
+      stats: { total: 20, active_count: 14, battle_ready_count: 9, hungry_count: 2, total_burst_active: 150000, total_sustained_active: 500000 }
+    },
+    "m1",
+    "https://warera.unikhorne.dev"
+  );
+  assert.equal(muster.damage.burst, 150000);
+  assert.equal(muster.readiness.pill_ready, 9);
+
+  const battle = adaptLiveBattle(
+    {
+      attackerCountry: "Germany",
+      defenderCountry: "Poland",
+      attackerCountryId: "c-de",
+      defenderCountryId: "c-pl",
+      attackerPoints: 600,
+      defenderPoints: 400
+    },
+    "b1",
+    "https://warera.unikhorne.dev",
+    { bounties: [{ battleId: "b1", side: "defender", perK: 0.02, pool: 61 }] },
+    { auctions: [{ battle: "b1", forCountry: "c-de", currentPerK: 0.45 }] }
+  );
+  assert.equal(battle.matchup.win_prob_attacker, 60);
+  assert.equal(battle.sides.defender.bounty_per_1k, 0.02);
+  assert.equal(battle.sides.defender.bounty_pool, 61);
+  assert.equal(battle.sides.attacker.contract_per_1k, 0.45);
+});
+
+test("WareraApiClient faellt im Hybrid-Modus fuer alle 6 Endpunkte auf Demo-Daten zurueck", async () => {
+  const failingFetch = async () => {
+    throw new Error("network down");
+  };
+  const client = new WareraApiClient({ fetchImpl: failingFetch });
+  const settings = { dataMode: "hybrid", playerName: "Unikhorne" };
+
+  const me = await client.getMe("Unikhorne", settings);
+  assert.equal(me.source, "demo");
+  assert.equal(me.player.name, "Unikhorne");
+
+  const craft = await client.getCraft(settings);
+  assert.equal(craft.source, "demo");
+  assert.ok(craft.items.steel);
+
+  const market = await client.getMarket(settings);
+  assert.equal(market.source, "demo");
+  assert.ok(market.items.case_tactical);
+
+  const muster = await client.getMuster("iron-vanguard", settings);
+  assert.equal(muster.source, "demo");
+  assert.equal(muster.unit.name, "Iron Vanguard");
+
+  const battle = await client.getBattle("east-front-42", settings);
+  assert.equal(battle.source, "demo");
+  assert.equal(battle.payout.efficiency_grade, "A");
+});
+
+test("formatCraftSummary formatiert positive und negative Margen korrekt", () => {
+  const pos = formatCraftSummary({
+    craft_cost: 11.8,
+    market_price: 14.2,
+    margin: 2.4,
+    margin_pct: 20.3,
+    trend_7d_pct: 4.2
+  });
+  assert.equal(pos.positive, true);
+  assert.equal(pos.marginText, "+2.4 (+20.3%)");
+  assert.equal(pos.trendText, "7d +4.2%");
+
+  const neg = formatCraftSummary({
+    craft_cost: 7.6,
+    market_price: 7.1,
+    margin: -0.5,
+    margin_pct: -6.6,
+    trend_7d_pct: -8.4
+  });
+  assert.equal(neg.positive, false);
+  assert.equal(neg.marginText, "-0.5 (-6.6%)");
+});
+
+test("formatMarketSummary bewertet Rohstoffe (7d-Diff) und Cases (EV)", () => {
+  const cheapSteel = formatMarketSummary({
+    kind: "resource",
+    avg_7d: 15.0,
+    current_price: 13.5
+  });
+  assert.equal(cheapSteel.isCase, false);
+  assert.equal(cheapSteel.isGoodDeal, true);
+  assert.equal(cheapSteel.badgeText, "7d -10.0%");
+
+  const goodCase = formatMarketSummary({
+    kind: "case",
+    avg_7d: 88.0,
+    current_price: 80.0,
+    fair_value_ev: 92.0
+  });
+  assert.equal(goodCase.isCase, true);
+  assert.equal(goodCase.isGoodDeal, true);
+  assert.equal(goodCase.badgeText, "EV 92.0 (+15.0%)");
+});
+
+test("getBattleGradeClass und ROLE_PRESETS sind konsistent", () => {
+  assert.equal(getBattleGradeClass("A"), "we-badge--pos");
+  assert.equal(getBattleGradeClass("B"), "we-badge--info");
+  assert.equal(getBattleGradeClass("C"), "we-badge--warn");
+  assert.equal(getBattleGradeClass("D"), "we-badge--neg");
+
+  assert.equal(ROLE_PRESETS.soldier.modules.musterOverlay, true);
+  assert.equal(ROLE_PRESETS.soldier.modules.battleOverlay, true);
+  assert.equal(ROLE_PRESETS.soldier.modules.craftOverlay, false);
+  assert.equal(ROLE_PRESETS.trader.modules.craftOverlay, true);
+  assert.equal(ROLE_PRESETS.trader.modules.marketOverlay, true);
+});
+
+test("matchRoute erkennt echte app.warera.io Routen inkl. Inventory-Subroute und 24-Hex-IDs", () => {
+  assert.deepEqual(matchRoute("/user/aaaaaaaaaaaaaaaaaaaaaaaa"), {
+    type: "profile",
+    key: "aaaaaaaaaaaaaaaaaaaaaaaa"
+  });
+  assert.deepEqual(matchRoute("/user/aaaaaaaaaaaaaaaaaaaaaaaa/inventory"), {
+    type: "inventory",
+    key: "aaaaaaaaaaaaaaaaaaaaaaaa"
+  });
+  assert.deepEqual(matchRoute("/mu/bbbbbbbbbbbbbbbbbbbbbbbb/contracts"), {
+    type: "unit",
+    key: "bbbbbbbbbbbbbbbbbbbbbbbb"
+  });
+  assert.deepEqual(matchRoute("/battle/cccccccccccccccccccccccc"), {
+    type: "battle",
+    key: "cccccccccccccccccccccccc"
+  });
+  assert.deepEqual(matchRoute("/market/equipments"), { type: "market", key: null });
+  assert.deepEqual(matchRoute("/company/dddddddddddddddddddddddd"), { type: "craft", key: null });
+});
+
+test("extractPlayerKeyFromElement ignoriert /inventory-Links und detectCurrentPlayerFromDom erkennt Spieler", () => {
+  const invLink = {
+    getAttribute: (name) => (name === "href" ? "/user/aaaaaaaaaaaaaaaaaaaaaaaa/inventory" : null)
+  };
+  assert.equal(extractPlayerKeyFromElement(invLink), null);
+
+  const liveHitLink = {
+    getAttribute: (name) => (name === "data-href" ? "/user/bbbbbbbbbbbbbbbbbbbbbbbb" : null)
+  };
+  assert.equal(extractPlayerKeyFromElement(liveHitLink), "bbbbbbbbbbbbbbbbbbbbbbbb");
+
+  const fakeDoc = {
+    querySelector: (sel) => {
+      if (sel.includes("/inventory")) return invLink;
+      if (sel.includes('avatar"')) {
+        return { getAttribute: (n) => (n === "alt" ? "DemoPlayer avatar" : null) };
+      }
+      return null;
+    }
+  };
+  assert.deepEqual(detectCurrentPlayerFromDom(fakeDoc), {
+    id: "aaaaaaaaaaaaaaaaaaaaaaaa",
+    name: "DemoPlayer"
+  });
+});
+
+test("adaptLiveFightCost und formatHitProfit berechnen DPH, Burst, 24h und +/- pro Hit", () => {
+  const fc = adaptLiveFightCost(
+    {
+      ready: true,
+      user_id: "aaaaaaaaaaaaaaaaaaaaaaaa",
+      default_food: "steak",
+      loadout: { ammo: "green", pill: "active", weapon: "rifle" },
+      foods: {
+        steak: {
+          pass: { hits: 20, damage: 30000, profit: 8.0, cost: 40.0, income: 48.0 },
+          day: { hits: 140, damage: 210000, profit: 42.0, cost: 280.0, income: 322.0 }
+        }
+      }
+    },
+    "aaaaaaaaaaaaaaaaaaaaaaaa"
+  );
+  assert.equal(fc.dph, 1500);
+  assert.equal(fc.pass.damage, 30000);
+  assert.equal(fc.day.damage, 210000);
+  assert.equal(fc.pass.profit_per_hit, 0.4);
+
+  const badge = formatHitProfit(fc);
+  assert.equal(badge.positive, true);
+  assert.equal(badge.text, "+0.40 BTC/Hit");
+});
+
+test("resolveScrapFloor und formatScrapBadge berechnen Schrottwert in BTC und Scrap-Flips", () => {
+  const floors = {
+    common: { rarity: "common", label: "Common", dismantle_yield: 6, floor_btc: 2.52 },
+    rare: { rarity: "rare", label: "Rare", dismantle_yield: 54, floor_btc: 22.68 }
+  };
+
+  const helmet3 = resolveScrapFloor("helmet3", floors);
+  assert.equal(helmet3.floor_btc, 22.68);
+  const rifle = resolveScrapFloor("rifle", floors);
+  assert.equal(rifle.rarity, "rare");
+
+  const invBadge = formatScrapBadge(helmet3);
+  assert.equal(invBadge.isFlip, false);
+  assert.equal(invBadge.badgeText, "Schrott 22.68 BTC");
+
+  const flipBadge = formatScrapBadge(helmet3, 20.0);
+  assert.equal(flipBadge.isFlip, true);
+  assert.equal(flipBadge.isSnipe, true);
+  assert.equal(flipBadge.badgeText, "SNIPE +2.68 (+13%)");
+
+  // Knapp unter 3% Mindest-ROI -> kein SNIPE, nur normales Scrap-Plus
+  const tinyFlip = formatScrapBadge(helmet3, 22.4);
+  assert.equal(tinyFlip.isFlip, true);
+  assert.equal(tinyFlip.isSnipe, false);
+
+  assert.equal(parseEquipmentOfferPrice("1.531 inkl. Steuer"), 1.531);
+  assert.equal(parseEquipmentOfferPrice("21.40 incl. tax"), 21.4);
+});
+
+test("resolveCraftSelection wechselt sauber zwischen Random und gezieltem Item", () => {
+  const craftData = {
+    items: {
+      mythic: { name: "Mythic", craft_cost: 486, market_price: 503.5, margin: 17.5, margin_pct: 3.6 },
+      jet: { name: "Jet", craft_cost: 520, market_price: 562.1, margin: 42.1, margin_pct: 8.1 }
+    },
+    floors: {
+      mythic: { rarity: "mythic", label: "Mythic", dismantle_yield: 1458, floor_btc: 370.84 }
+    }
+  };
+
+  const rnd = resolveCraftSelection(craftData, "mythic", null);
+  assert.equal(rnd.mode, "random");
+  assert.equal(rnd.item.margin, 17.5);
+  assert.equal(rnd.floorEntry.floor_btc, 370.84);
+
+  const targeted = resolveCraftSelection(craftData, "mythic", "jet");
+  assert.equal(targeted.mode, "targeted");
+  assert.equal(targeted.item.margin, 42.1);
+  assert.ok(targeted.title.includes("GEZIELT: JET"));
+});
+
+test("computeSideBattleProjection rechnet Seiten-Bonus, Kopfgeld, Vertrag und BTC/Hit korrekt", () => {
+  const fightCost = {
+    dph: 1000,
+    pass: { hits: 20, damage: 20000, cost_per_hit: 2.0, btc: { cases: 4.0, spoils: 0 } },
+    day: { hits: 100, damage: 100000 }
+  };
+  const battleData = {
+    battle: { attacker: "Mexico", defender: "Costa Rica" },
+    sides: {
+      defender: { country: "Costa Rica", bounty_per_1k: 1.5, bounty_pool: 30, contract_per_1k: 0.5 },
+      attacker: { country: "Mexico", bounty_per_1k: 0, bounty_pool: 0, contract_per_1k: 0 }
+    }
+  };
+
+  const defProj = computeSideBattleProjection(fightCost, battleData, "defender", 35);
+  assert.equal(defProj.effectiveDph, 1350);
+  assert.equal(defProj.effectiveBurst, 27000);
+  assert.equal(defProj.effective24h, 135000);
+  // Kopfgeld 1.35 * 1.5 = 2.025, Vertrag 1.35 * 0.5 = 0.675, Loot 4/20 = 0.2 -> Erloes 2.90 - Kosten 2.00 = +0.90
+  assert.equal(Number(defProj.profitPerHit.toFixed(2)), 0.9);
+  assert.equal(defProj.positive, true);
+  // Burst-Kopfgeld 27 * 1.5 = 40.5, gedeckelt auf Pool 30
+  assert.equal(defProj.burstBounty, 30);
+
+  const atkProj = computeSideBattleProjection(fightCost, battleData, "attacker", 20);
+  assert.equal(atkProj.effectiveDph, 1200);
+  assert.equal(atkProj.bountyPer1k, 0);
+  assert.equal(atkProj.positive, false);
+});
+
+test("adaptLiveWorkforceMoves mappt /api/wirtschaft/moves korrekt", () => {
+  const wf = adaptLiveWorkforceMoves(
+    {
+      ready: true,
+      moves: {
+        horizon_days: 14,
+        gain_day_first: 2.27,
+        gain_horizon: 31.78,
+        employees: 9,
+        moves: [
+          { name: "Alieu", from_name: "Dicks Fishsticks", to_name: "Cedrics Coca", value_day: 1.45 }
+        ]
+      }
+    },
+    "Khorne",
+    "https://warera.unikhorne.dev"
+  );
+  assert.equal(wf.gain_day, 2.27);
+  assert.equal(wf.moves.length, 1);
+  assert.equal(wf.moves[0].to_name, "Cedrics Coca");
+});
+
+test("parseCompactNumber und computeAuctionProfit berechnen persoenlichen Ausschreibungsertrag", () => {
+  assert.equal(parseCompactNumber("3M"), 3_000_000);
+  assert.equal(parseCompactNumber("1.65k"), 1650);
+  assert.deepEqual(matchRoute("/battles"), { type: "battlesList", key: null });
+
+  const fightCost = {
+    dph: 1000,
+    pass: { hits: 100, damage: 100_000, cost_per_hit: 0.13, btc: { cases: 0, spoils: 0 } }
+  };
+  // Mit Full Order (+30%): effectiveDph = 1300 -> Kosten/1M = 100, Break-Even = 100/1M
+  // Bei Preis 110/1M: Netto/1M = +10, Burst (130k = 0.13M) = +1.3 BTC
+  const res = computeAuctionProfit(fightCost, {
+    targetDamage: 15_000_000,
+    pricePer1M: 110,
+    bidPer1M: 100
+  });
+  assert.equal(res.orderBonusPct, 30);
+  assert.equal(res.effectiveDph, 1300);
+  assert.equal(res.positive, true);
+  assert.equal(Math.round(res.breakEvenPer1M), 100);
+  assert.equal(Number(res.netPer1M.toFixed(1)), 10);
+  assert.equal(Number(res.burstNet.toFixed(1)), 1.3);
+  assert.equal(Number(res.bidNetPer1M.toFixed(1)), 0);
+});
+
+test("parseCaseOddsFromText und computeCaseLuck berechnen Ist vs. Erwartet fuer geoeffnete Kisten", () => {
+  const odds = parseCaseOddsFromText(
+    "0.01% Mythic 0.04% Legendary 0.85% Epic 7.1% Rare 30% Uncommon 62% Common"
+  );
+  assert.equal(odds.epic, 0.85);
+  assert.equal(odds.common, 62);
+
+  const rows = computeCaseLuck(5314, odds, {
+    common: 3292,
+    uncommon: 1585,
+    rare: 384,
+    epic: 53,
+    legendary: 0,
+    mythic: 0
+  });
+  const epic = rows.find((r) => r.key === "epic");
+  const legendary = rows.find((r) => r.key === "legendary");
+  assert.equal(epic.status, "lucky"); // 53 vs ~45.2
+  assert.equal(legendary.status, "unlucky"); // 0 vs ~2.1
+});
+
+test("adaptLiveContracts und matchContractRow matchen Allianz-, SR- und Full-Order-Boni exakt", () => {
+  const adapted = adaptLiveContracts({
+    sim: { sr_effective: "actual" },
+    rows: [
+      {
+        battle: "b-sicily",
+        side: "attacker",
+        country: "Libya",
+        opponent: "Italy",
+        region: "Sicily",
+        cap_pct: 60,
+        default: "none|none",
+        combos: {
+          "none|none": { m: [[100000, 15, 0.1, 0, 0, 2, 100000, 0.1, 100000, 15]], contract: { min_per_k: 0.14 } },
+          "high|high": { m: [[145000, 45, 0.08, 0, 0, 2, 145000, 0.08, 145000, 45]], contract: { min_per_k: 0.095 } }
+        }
+      }
+    ]
+  });
+  assert.equal(adapted.rows.length, 1);
+  assert.equal(adapted.rows[0].bonus_pct, 45);
+  assert.equal(adapted.rows[0].min_per_k, 0.095);
+
+  const hit = matchContractRow(adapted.rows, {
+    country: "Libya",
+    cardText: "Kämpfe für Libyen in Kampf um Sicily Schaden 10M Preis 50 / 1M"
+  });
+  assert.ok(hit);
+  assert.equal(hit.battle, "b-sicily");
+  assert.equal(hit.bonus_pct, 45);
+});
+
+test("adaptLiveLootRadar und selectBattleLootPills aggregieren guenstigsten DMG je Tier (Gruen bis Mythic)", () => {
+  const adapted = adaptLiveLootRadar({
+    updated_at: "2026-12-01T19:00:00Z",
+    total_battles: 1,
+    min_tier: 2,
+    items: [
+      { battle: "b1", pool: "round", tier: 4, code: "sniper", need: 80_000, price: 25 },
+      { battle: "b1", pool: "battle", tier: 4, code: "helmet", need: 30_000, price: 22 },
+      { battle: "b1", pool: "round", tier: 3, code: "boots", need: 10_000, price: 6 },
+      { battle: "b1", pool: "round", tier: 2, code: "gloves", need: 6_000, price: 2 },
+      { battle: "b1", pool: "battle", tier: 5, code: "tank", need: 600_000, price: 180 }
+    ]
+  });
+
+  const tiers = adapted.byBattle.b1;
+  assert.ok(tiers);
+  assert.equal(tiers[4].need, 30_000);
+  assert.equal(tiers[4].code, "helmet");
+  assert.equal(tiers[3].need, 10_000);
+  assert.equal(tiers[2].need, 6_000);
+  assert.equal(tiers[5].need, 600_000);
+
+  // Epic (30k <= 50k), Rare (10k <= 15k), Uncommon (6k <= 8k) sind Schnaeppchen;
+  // Legendary (600k > 250k) ist kein Schnaeppchen -> Top-3 Pills sind Epic, Rare, Uncommon
+  const pills = selectBattleLootPills(tiers, 3);
+  assert.equal(pills.length, 3);
+  assert.deepEqual(
+    pills.map((p) => [p.tier, p.need, p.isBargain]),
+    [
+      [4, 30_000, true],
+      [3, 10_000, true],
+      [2, 6_000, true]
+    ]
+  );
+});
+
+test("buildPackages erzeugt valide Chrome- und Firefox-Pakete in dist/", () => {
+  const { chromeDir, firefoxDir } = buildPackages();
+  const chromeManifest = JSON.parse(fs.readFileSync(path.join(chromeDir, "manifest.json"), "utf8"));
+  const ffManifest = JSON.parse(fs.readFileSync(path.join(firefoxDir, "manifest.json"), "utf8"));
+
+  assert.equal(chromeManifest.background.service_worker, "background.js");
+  assert.deepEqual(ffManifest.background.scripts, ["background.js"]);
+  assert.equal(ffManifest.browser_specific_settings.gecko.id, "khorneflake@unikhorne.dev");
+});

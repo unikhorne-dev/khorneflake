@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>WarEra Overlay MVP · Interaktive Demo-Sandbox</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #111827;
+      --surface: #1f2937;
+      --border: #374151;
+      --text: #f3f4f6;
+      --muted: #9ca3af;
+      --accent: #38bdf8;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+    }
+    .topbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 12px 20px;
+      background: #030712;
+      border-bottom: 1px solid var(--border);
+    }
+    .brand { font-weight: 800; letter-spacing: 0.04em; color: #f8fafc; }
+    .brand small { color: var(--muted); font-weight: 500; margin-left: 8px; }
+    .nav { display: flex; flex-wrap: wrap; gap: 8px; }
+    .nav a {
+      padding: 6px 12px;
+      border-radius: 7px;
+      background: var(--surface);
+      color: var(--text);
+      text-decoration: none;
+      font-size: 13px;
+      border: 1px solid var(--border);
+    }
+    .nav a.active, .nav a:hover { border-color: var(--accent); color: #7dd3fc; }
+    .container {
+      max-width: 980px;
+      margin: 24px auto;
+      padding: 0 20px 60px;
+    }
+    .demo-banner {
+      margin-bottom: 18px;
+      padding: 12px 16px;
+      border-radius: 10px;
+      background: rgba(56, 189, 248, 0.1);
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      font-size: 13px;
+      color: #e0f2fe;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+    }
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 18px 20px;
+    }
+    h1, h2 { margin-top: 0; }
+    table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+    th, td {
+      text-align: left;
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--border);
+    }
+    th { color: var(--muted); font-size: 12px; text-transform: uppercase; }
+    a.player-link { color: #7dd3fc; text-decoration: none; font-weight: 600; }
+    a.player-link:hover { text-decoration: underline; }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+      gap: 14px;
+      margin-top: 12px;
+    }
+    .item-card {
+      background: #111827;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px;
+    }
+    .item-card h3 { margin: 0 0 4px; font-size: 15px; }
+    .item-card p { margin: 0; font-size: 12.5px; color: var(--muted); }
+    .toggles {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      font-size: 12px;
+    }
+    .toggles label { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      WAR ERA <small>Sandbox-Attrappe fuer Overlay-MVP</small>
+    </div>
+    <nav class="nav" id="main-nav">
+      <a href="#/rankings">Rankings (Hover)</a>
+      <a href="#/user/Valkyrie">Profil: Valkyrie</a>
+      <a href="#/user/ShadowBroker">Profil: ShadowBroker</a>
+      <a href="#/craft">Crafting</a>
+      <a href="#/market">Markt & Cases</a>
+      <a href="#/unit/iron-vanguard">MU: Iron Vanguard</a>
+      <a href="#/battle/east-front-42">Battle: Silesia</a>
+    </nav>
+    <div style="font-size:12.5px;color:#9ca3af;">
+      Eingeloggt als: <a class="player-link" data-current-player="Unikhorne" href="#/user/Unikhorne">Unikhorne</a>
+    </div>
+  </header>
+
+  <main class="container">
+    <div class="demo-banner">
+      <div>
+        <strong>Live-Vorfuehrung:</strong> Nutze die Navigation oben, fahre ueber Spielernamen (Hover-Cards) oder druecke <strong>Alt+W</strong> / rechts auf den <strong>WE</strong>-Tab fuer den <code>/me</code>-Drawer.
+      </div>
+      <div class="toggles" id="demo-toggles"></div>
+    </div>
+
+    <section class="panel" id="app-view"></section>
+  </main>
+
+  <script type="module" src="./sandbox.js"></script>
+</body>
+</html>

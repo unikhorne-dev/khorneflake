@@ -1,0 +1,34 @@
+# Khorneflake — War Era Overlay Extension
+
+Read-only browser extension (Manifest V3 for **Chrome, Opera GX, Edge, Brave & Firefox**) bringing public community analytics from **[warera.unikhorne.dev](https://warera.unikhorne.dev)** directly into **[War Era](https://app.warera.io)** — with zero setup and no API key required.
+
+## Features
+- **Battle Attack/Defend Hover:** Live DPH, Burst, 24h potential, side bonus (`+35%`/`+20%`), bounty, contract payout and net `BTC/Hit` on hover over the Defend/Attack buttons (auto-refreshes on gear change).
+- **Mercenary Auctions (`/battles`):** Personal `BTC/Hit`, burst net profit and Break-Even `/ 1M` using exact Alliance, SR, Bunker, Cap & Full Order bonuses from `/api/contracts`.
+- **Equipment Scrap Value & SNIPE:** Compact scrap floor in BTC on inventory items and green `SNIPE` highlight on underpriced equipment market offers (own offers ignored).
+- **Craft Modal:** Two-line Random (`R`) vs. Targeted (`G`) margins per item plus live selection summary.
+- **Market & Case Odds:** Compact 7d deltas on resources, Case EV on cases, and live actual-vs-expected luck balance inside the Case Opening dialog.
+- **Workforce Redistribution:** Employee move suggestions inside the Workforce dialog (`/api/wirtschaft/moves`).
+- **Global `/me` Drawer (`Alt+W`), Player Hover-Cards, Profile Intel & MU Muster Header.**
+
+## Fair Play & Privacy
+- **Strictly read-only:** Never automates clicks, trades, crafting, or gameplay.
+- **Zero cookies / zero API keys:** Never reads War Era session cookies or auth tokens; only fetches public statistics from `warera.unikhorne.dev`.
+- See [PRIVACY.md](PRIVACY.md) for details.
+
+## Development & Packaging
+Requires Node.js 20+ (no runtime dependencies).
+
+```bash
+npm test      # Run unit tests
+npm run build # Build dist/chrome and dist/firefox
+npm run package # Build store-ready ZIP archives in dist/
+npm run demo  # Start local interactive demo sandbox
+```
+
+- **Chrome / Opera GX / Edge:** Load `dist/chrome` unpacked via `chrome://extensions` (or `opera://extensions`).
+- **Firefox:** Load `dist/firefox/manifest.json` via `about:debugging`.
+- **Store upload checklist:** See [docs/CHROME-WEB-STORE.md](docs/CHROME-WEB-STORE.md).
+
+## License
+MIT — see [LICENSE](LICENSE).

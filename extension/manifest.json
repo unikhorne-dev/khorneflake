@@ -1,0 +1,58 @@
+{
+  "manifest_version": 3,
+  "name": "Khorneflake",
+  "version": "0.2.0",
+  "description": "Khorneflake — WarEra Tools Overlay (warera.unikhorne.dev) fuer app.warera.io: /me-Drawer, Spieler-Profile & Hover-Cards, Craft-Margen, Markt/Cases, MU-Muster und Battle-Payouts.",
+  "permissions": [
+    "storage"
+  ],
+  "host_permissions": [
+    "https://app.warera.io/*",
+    "https://warera.io/*",
+    "https://warera.unikhorne.dev/*"
+  ],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "action": {
+    "default_title": "Khorneflake",
+    "default_popup": "popup/popup.html",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://app.warera.io/*",
+        "https://warera.io/*"
+      ],
+      "js": [
+        "content/loader.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "content/*",
+        "shared/*"
+      ],
+      "matches": [
+        "https://app.warera.io/*",
+        "https://warera.io/*"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,209 @@
+// Modul 1: Globaler /me Slide-Over-Drawer mit Shortcut (Alt+W),
+// automatischer Spieler-Erkennung, Action-Alerts und Schnellsuche.
+
+import { callBackground } from "../bridge.js";
+import { createShadowHost, escapeHtml, formatNumber } from "../styles.js";
+import { detectCurrentPlayerFromDom } from "../../shared/selectors.js";
+
+export class MeDrawerModule {
+  constructor() {
+    this.host = null;
+    this.shadow = null;
+    this.isOpen = false;
+    this.currentData = null;
+    this._onKeyDown = this._onKeyDown.bind(this);
+  }
+
+  detectLoggedInPlayer(fallbackName) {
+    const detected = detectCurrentPlayerFromDom(document);
+    // Primär die eindeutige 24-Hex-Spieler-ID aus /user/<id>/inventory verwenden,
+    // Name als lesbares Label und Fallback behalten.
+    const key = detected.id || detected.name || fallbackName || "Unikhorne";
+    const displayName = detected.name || fallbackName || detected.id || "Unikhorne";
+    return { key, displayName };
+  }
+
+  mount(settings) {
+    if (this.host) return;
+    const { host, shadow } = createShadowHost("me-drawer");
+    this.host = host;
+    this.shadow = shadow;
+
+    const trigger = document.createElement("button");
+    trigger.className = "we-drawer-trigger";
+    trigger.type = "button";
+    trigger.title = "Khorneflake Drawer oeffnen (Alt+W)";
+    trigger.innerHTML = `<span class="we-drawer-trigger__dot"></span><span>KF</span>`;
+    trigger.addEventListener("click", () => this.toggle(settings));
+
+    const drawer = document.createElement("aside");
+    drawer.className = "we-drawer";
+    drawer.innerHTML = `
+      <div class="we-drawer__header">
+        <div class="we-drawer__title">Khorneflake · /me</div>
+        <button type="button" class="we-drawer__close">Schliessen</button>
+      </div>
+      <div class="we-drawer__body" id="we-drawer-body">
+        <div class="we-card">Lade /me-Daten...</div>
+      </div>
+      <div class="we-drawer__footer">
+        <span id="we-drawer-source">warera.unikhorne.dev</span>
+        <span>Shortcut: Alt+W</span>
+      </div>
+    `;
+
+    drawer.querySelector(".we-drawer__close").addEventListener("click", () => this.close());
+
+    shadow.appendChild(trigger);
+    shadow.appendChild(drawer);
+    document.documentElement.appendChild(host);
+
+    window.addEventListener("keydown", this._onKeyDown);
+    this._settings = settings;
+  }
+
+  unmount() {
+    window.removeEventListener("keydown", this._onKeyDown);
+    if (this.host) {
+      this.host.remove();
+      this.host = null;
+      this.shadow = null;
+      this.isOpen = false;
+    }
+  }
+
+  _onKeyDown(ev) {
+    if (ev.altKey && (ev.key === "w" || ev.key === "W")) {
+      ev.preventDefault();
+      this.toggle(this._settings);
+    } else if (ev.key === "Escape" && this.isOpen) {
+      this.close();
+    }
+  }
+
+  async toggle(settings) {
+    if (this.isOpen) {
+      this.close();
+    } else {
+      await this.open(settings);
+    }
+  }
+
+  close() {
+    this.isOpen = false;
+    this.shadow?.querySelector(".we-drawer")?.classList.remove("is-open");
+  }
+
+  async open(settings) {
+    this._settings = settings || this._settings;
+    this.isOpen = true;
+    const drawer = this.shadow?.querySelector(".we-drawer");
+    drawer?.classList.add("is-open");
+    await this.refresh();
+  }
+
+  async refresh() {
+    const body = this.shadow?.querySelector("#we-drawer-body");
+    const sourceEl = this.shadow?.querySelector("#we-drawer-source");
+    if (!body) return;
+
+    const { key: playerKey, displayName } = this.detectLoggedInPlayer(this._settings?.playerName);
+    body.innerHTML = `<div class="we-card">Lade Daten fuer <strong>${escapeHtml(displayName)}</strong>...</div>`;
+
+    try {
+      const data = await callBackground({ type: "GET_ME", playerKey, displayName });
+      if (data?.player && !data.player.name) {
+        data.player.name = displayName;
+      }
+      this.currentData = data;
+      this._render(data, body, sourceEl);
+    } catch (err) {
+      body.innerHTML = `<div class="we-card"><div class="we-alert we-alert--danger">Fehler beim Laden: ${escapeHtml(err.message)}</div></div>`;
+    }
+  }
+
+  _render(data, body, sourceEl) {
+    const p = data.player || {};
+    const buildClass = `we-badge--${escapeHtml(p.build || "hybrid")}`;
+    const alertsHtml = (data.alerts || [])
+      .map(
+        (a) =>
+          `<div class="we-alert we-alert--${escapeHtml(a.severity || "info")}">${escapeHtml(a.label)}</div>`
+      )
+      .join("") || `<div class="we-alert we-alert--ok">Keine offenen Hinweise</div>`;
+
+    body.innerHTML = `
+      <div class="we-card">
+        <div class="we-card__title">Dein Status</div>
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+          <strong style="font-size:15px;color:#f8fafc;">${escapeHtml(p.name)}</strong>
+          <span class="we-badge ${buildClass}">${escapeHtml((p.build || "hybrid").toUpperCase())}</span>
+        </div>
+        <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px;">
+          <span class="we-badge">Lvl ${escapeHtml(p.level)}</span>
+          <span class="we-badge">Prestige ${formatNumber(p.prestige)}</span>
+          <span class="we-badge">${escapeHtml(p.country || "–")}</span>
+          ${p.unit?.name ? `<span class="we-badge">${escapeHtml(p.unit.name)}</span>` : ""}
+        </div>
+        <div style="display:flex;gap:12px;font-size:12px;">
+          <a class="we-link" href="${escapeHtml(data.links?.me || "https://warera.unikhorne.dev/me")}" target="_blank" rel="noopener">Volles /me →</a>
+          <a class="we-link" href="${escapeHtml(data.links?.muster || "https://warera.unikhorne.dev/muster")}" target="_blank" rel="noopener">MU Muster →</a>
+          <a class="we-link" href="${escapeHtml(data.links?.craft || "https://warera.unikhorne.dev/craft")}" target="_blank" rel="noopener">Craft →</a>
+        </div>
+      </div>
+
+      <div class="we-card">
+        <div class="we-card__title">Hinweise & Aktionen</div>
+        ${alertsHtml}
+      </div>
+
+      <div class="we-card">
+        <div class="we-card__title">Schnellsuche (Spieler)</div>
+        <form class="we-search-row" id="we-quick-search">
+          <input class="we-input" id="we-search-input" type="text" placeholder="Spielername eingeben..." />
+          <button class="we-btn" type="submit">Pruefen</button>
+        </form>
+        <div id="we-search-result" style="margin-top:8px;"></div>
+      </div>
+    `;
+
+    if (sourceEl) {
+      sourceEl.innerHTML =
+        data.source === "demo"
+          ? `<span class="we-badge we-badge--demo">DEMO-DATEN</span>`
+          : `<span class="we-badge we-badge--pos">LIVE</span>`;
+    }
+
+    const form = body.querySelector("#we-quick-search");
+    const input = body.querySelector("#we-search-input");
+    const resBox = body.querySelector("#we-search-result");
+    form?.addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      const q = input.value.trim();
+      if (!q) return;
+      resBox.innerHTML = `<span style="color:#94a3b8;font-size:12px;">Suche ${escapeHtml(q)}...</span>`;
+      try {
+        const batch = await callBackground({ type: "GET_PLAYERS_BATCH", keys: [q] });
+        const found = batch?.players?.[q];
+        if (!found) {
+          resBox.innerHTML = `<span style="color:#fca5a5;font-size:12px;">Nicht gefunden.</span>`;
+          return;
+        }
+        resBox.innerHTML = `
+          <div style="padding:8px;border-radius:7px;background:#020617;border:1px solid rgba(148,163,184,0.2);">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
+              <strong>${escapeHtml(found.name)}</strong>
+              <span class="we-badge we-badge--${escapeHtml(found.build)}">${escapeHtml(found.build.toUpperCase())}</span>
+            </div>
+            <div style="font-size:11.5px;color:#94a3b8;margin-bottom:4px;">
+              Lvl ${escapeHtml(found.level)} · Prestige ${formatNumber(found.prestige)} · ${escapeHtml(found.country)} · ${escapeHtml(found.unit_name || "Keine MU")}
+            </div>
+            <a class="we-link" style="font-size:11.5px;" href="${escapeHtml(found.profile_url)}" target="_blank" rel="noopener">Auf Unikhorne oeffnen →</a>
+          </div>
+        `;
+      } catch (err) {
+        resBox.innerHTML = `<span style="color:#fca5a5;font-size:12px;">Fehler: ${escapeHtml(err.message)}</span>`;
+      }
+    });
+  }
+}

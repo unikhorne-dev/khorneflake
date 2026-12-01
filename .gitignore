@@ -1,0 +1,28 @@
+# Build-Ausgaben & Pakete
+dist/
+*.zip
+*.crx
+*.xpi
+
+# Dependencies & Logs
+node_modules/
+npm-debug.log*
+*.log
+
+# Secrets, Schluessel & lokale Umgebung (nie einchecken!)
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.keystore
+secrets*
+credentials*
+
+# OS & Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+__pycache__/
+*.pyc
