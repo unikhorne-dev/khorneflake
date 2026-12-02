@@ -9,7 +9,6 @@ import { callBackground } from "../bridge.js";
 import { pruneDisconnected } from "../styles.js";
 import { DOM_SELECTORS, normalizeItemKey } from "../../shared/selectors.js";
 import { tr } from "../../shared/i18n.js";
-import { classifyRarityFromRgb } from "./case-odds-overlay.js";
 
 const SCRAP_BADGE_BASE =
   "display:inline-flex;align-items:center;justify-content:center;width:100%;max-width:100%;box-sizing:border-box;padding:1px 4px;margin-top:2px;border-radius:4px;font-size:9.5px;line-height:1.15;font-weight:700;letter-spacing:-0.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;background:rgba(11,17,32,0.92);border:1px solid rgba(148,163,184,0.35);color:#cbd5e1;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Inter,sans-serif;";
@@ -29,11 +28,12 @@ const WEAPON_TO_RARITY = {
 };
 
 /**
- * Bestimmt den Schrottwert-Eintrag fuer einen Equipment-Code (z.B. "helmet3", "rifle")
- * oder einen Saison-Skin (ueber src-Dateiname oder Karten-Seltenheitsfarbe) aus `floors`.
+ * Bestimmt den Schrottwert-Eintrag ausschliesslich fuer echte Ausruestung
+ * anhand des Item-Codes (alt/data-gear-code) oder der Bildquelle (src-Dateiname).
+ * Verbrauchsgueter (Pille, Essen, Munition, Kisten) liefern immer null.
  * Exportiert fuer direkte Unit-Tests.
  */
-export function resolveScrapFloor(itemCode, floors = {}, srcHint = "", fallbackRarity = null) {
+export function resolveScrapFloor(itemCode, floors = {}, srcHint = "") {
   if (!floors) return null;
   const candidates = [];
   const code = normalizeItemKey(itemCode);
@@ -61,32 +61,6 @@ export function resolveScrapFloor(itemCode, floors = {}, srcHint = "", fallbackR
     }
   }
 
-  // Punkt 22: Saison-/Event-Skins (z.B. Rudolph-Sniper, Kuerbis-Helm) ueber Karten-Seltenheit aufloesen
-  if (fallbackRarity && floors[fallbackRarity]) {
-    return floors[fallbackRarity];
-  }
-
-  return null;
-}
-
-function detectInventoryTileRarity(card) {
-  if (!card || typeof getComputedStyle !== "function") return null;
-  // Nur auf echten Equipment-Kacheln mit Haltbarkeits-Prozentwert (z.B. "85%", "100%")
-  if (!/\b\d{1,3}%/.test(card.textContent || "")) return null;
-  const nodes = [card, ...card.querySelectorAll("*")];
-  for (const node of nodes) {
-    const cs = getComputedStyle(node);
-    for (const prop of [cs.backgroundColor, cs.borderColor]) {
-      const m = String(prop || "").match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)(?:\s*,\s*([\d.]+))?\s*\)/i);
-      if (!m || (m[4] != null && Number(m[4]) === 0)) continue;
-      const r = Number(m[1]);
-      const g = Number(m[2]);
-      const b = Number(m[3]);
-      if (r < 45 && g < 45 && b < 45) continue;
-      const rarity = classifyRarityFromRgb(r, g, b);
-      if (rarity && rarity !== "common") return rarity;
-    }
-  }
   return null;
 }
 
@@ -240,15 +214,14 @@ export class ScrapOverlayModule {
       const isImg = rawEl.tagName === "IMG";
       const code = isImg ? rawEl.getAttribute("alt") : rawEl.getAttribute("data-gear-code");
       const srcHint = isImg ? rawEl.getAttribute("src") || "" : "";
-      const card = findOfferCardContainer(rawEl, isMarketPage);
-      if (!card || card.hasAttribute("data-warera-scrap-enhanced")) continue;
-
-      const fallbackRarity = !isMarketPage ? detectInventoryTileRarity(card) : null;
-      const floorEntry = resolveScrapFloor(code, floors, srcHint, fallbackRarity);
+      const floorEntry = resolveScrapFloor(code, floors, srcHint);
       if (!floorEntry) {
         rawEl.setAttribute("data-warera-scrap-skip", "1");
         continue;
       }
+
+      const card = findOfferCardContainer(rawEl, isMarketPage);
+      if (!card || card.hasAttribute("data-warera-scrap-enhanced")) continue;
 
       if (isImg && isMarketPage) {
         const w = rawEl.clientWidth || rawEl.width;

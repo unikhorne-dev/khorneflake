@@ -19,16 +19,51 @@ const MICRO_DEMO_CSS =
   "color:#fde68a;border-color:rgba(245,158,11,0.55);background:rgba(120,53,15,0.88);";
 
 /**
- * Liest den aktuell im Spiel angezeigten Kistenpreis direkt aus der Markt-Kachel (z.B. "32.49"),
- * damit der EV-Vergleich nicht gegen einen veralteten Backend-Preis rechnet (Punkt 21).
+ * Liest den aktuell im Spiel angezeigten Kistenpreis direkt aus der Markt-Kachel (z.B. "32.49" oder "32,49"),
+ * indem Blatt-Textknoten getrennt gelesen werden (so wird "<span>32.49</span><span>2</span>" nie zu "32.492").
  */
 export function extractTileCasePrice(tileEl) {
-  if (!tileEl) return null;
-  const text = String(tileEl.textContent || "").replace(/\s+/g, " ");
-  const m = text.match(/\b(\d{1,4}\.\d{1,3})\b/);
-  if (!m) return null;
-  const val = Number(m[1]);
-  return Number.isFinite(val) && val > 0 ? val : null;
+  const readFromNode = (root) => {
+    if (!root) return null;
+    const tokens = [];
+    const walk = (node) => {
+      if (!node) return;
+      if (node.nodeType === 1) {
+        if (node.hasAttribute?.("data-warera-overlay-id")) return;
+        for (const c of node.childNodes || []) walk(c);
+      } else if (node.nodeType === 3) {
+        const parts = String(node.nodeValue || "").trim().split(/\s+/);
+        for (const p of parts) {
+          if (p) tokens.push(p);
+        }
+      }
+    };
+    if (root.childNodes && root.childNodes.length > 0) {
+      walk(root);
+    } else if (root.textContent) {
+      tokens.push(...String(root.textContent).trim().split(/\s+/));
+    }
+    for (const tok of tokens) {
+      const m = tok.match(/^(\d{1,4}[.,]\d{1,3})$/);
+      if (!m) continue;
+      const val = Number(m[1].replace(",", "."));
+      if (Number.isFinite(val) && val > 0) return val;
+    }
+    return null;
+  };
+
+  const direct = readFromNode(tileEl);
+  if (direct != null) return direct;
+
+  // Falls tileEl nur den Bild-Wrapper umfasst, eine Ebene hoeher pruefen (nur wenn genau 1 Item-Bild darin liegt)
+  const parent = tileEl?.parentElement;
+  if (parent && typeof parent.querySelectorAll === "function") {
+    const imgs = parent.querySelectorAll('img[src*="/images/itemsv2/"]');
+    if (imgs.length <= 1) {
+      return readFromNode(parent);
+    }
+  }
+  return null;
 }
 
 /**

@@ -1145,19 +1145,36 @@ test("Punkte 19-23: kein 7d aus delta_24h, kein +0.0 Schrott, Live-Kistenpreis, 
   assert.ok(!tinyScrap.compactText.includes("+0.0"), `unerwartetes +0.0: ${tinyScrap.compactText}`);
   assert.equal(tinyScrap.compactText, "♻ 20.04");
 
-  // Punkt 21: Case-EV gegen Live-Preis der Kachel (32.49 -> -45%, nicht -44% gegen 31.85)
-  const liveTilePrice = extractTileCasePrice({ textContent: "32.49 2" });
+  // Punkt 21: Case-EV gegen Live-Preis der Kachel (auch bei getrennten Spans ohne Leerzeichen und Komma)
+  const fakeCaseTile = {
+    nodeType: 1,
+    hasAttribute: () => false,
+    childNodes: [
+      { nodeType: 1, hasAttribute: () => false, childNodes: [{ nodeType: 3, nodeValue: "32.49" }] },
+      { nodeType: 1, hasAttribute: () => false, childNodes: [{ nodeType: 3, nodeValue: "2" }] }
+    ]
+  };
+  const liveTilePrice = extractTileCasePrice(fakeCaseTile);
   assert.equal(liveTilePrice, 32.49);
+  assert.equal(extractTileCasePrice({ textContent: "32,49 -" }), 32.49);
   const caseSum = formatMarketSummary(
     { name: "Case 2", kind: "case", current_price: 31.85, avg_7d: 31.85, fair_value_ev: 17.8 },
     liveTilePrice
   );
   assert.equal(caseSum.compactLine2, "-45%");
+  assert.equal(caseSum.badgeText, "EV 17.8 (-45.2%)");
 
-  // Punkt 22: Saison-Skins (z.B. Rudolph-Sniper) ueber srcHint oder Karten-Seltenheitsfarbe
-  const floors = { epic: { floor_btc: 41.2, dismantle_yield: 162, rarity: "epic" } };
+  // Punkt 22: Nur echte Ausruestung (Code/srcHint), niemals Pille ("60%"), Essen oder Munition
+  const floors = {
+    uncommon: { floor_btc: 4.6, dismantle_yield: 18, rarity: "uncommon" },
+    epic: { floor_btc: 41.2, dismantle_yield: 162, rarity: "epic" }
+  };
   assert.equal(resolveScrapFloor("rudolph_skin", floors, "/images/skins/xmas_sniper.png")?.floor_btc, 41.2);
-  assert.equal(resolveScrapFloor("rudolph_skin", floors, "/images/skins/rudolph.png", "epic")?.floor_btc, 41.2);
+  assert.equal(resolveScrapFloor("cocain", floors, "/images/itemsv2/cocain.png"), null);
+  assert.equal(resolveScrapFloor("steak", floors, "/images/itemsv2/steak.png"), null);
+  assert.equal(resolveScrapFloor("bread", floors, "/images/itemsv2/bread.png"), null);
+  assert.equal(resolveScrapFloor("cookedFish", floors, "/images/itemsv2/cookedFish.png"), null);
+  assert.equal(resolveScrapFloor("lightAmmo", floors, "/images/itemsv2/lightAmmo.png"), null);
 
   // Punkt 23: DEMO-Marke in allen Overlays vorhanden
   const overlayFiles = [
