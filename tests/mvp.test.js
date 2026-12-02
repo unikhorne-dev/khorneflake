@@ -63,7 +63,8 @@ import {
   classifyRarityFromRgb,
   isCaseOpenDialog,
   parseFallbackCountsFromText,
-  parseCaseCountsFromDialog
+  parseCaseCountsFromDialog,
+  CaseOddsOverlayModule
 } from "../extension/content/modules/case-odds-overlay.js";
 import {
   selectBattleLootPills,
@@ -1344,6 +1345,22 @@ test("Kisten-Bilanz erkennt rote Kisten ohne Common und liest echte Zaehler stat
     querySelectorAll: () => []
   };
   assert.equal(parseCaseCountsFromDialog(mismatchDialog, redOdds), null);
+
+  // Rest von Punkt 1: Bestehende Anzeige wird bei nachfolgend falscher Summe per clear() entfernt
+  const mod = new CaseOddsOverlayModule();
+  let removed = false;
+  mod.host = { remove() { removed = true; } };
+  mod.box = {};
+  mod.lastDialog = mismatchDialog;
+  mod.lastSignature = "old-sig";
+  globalThis.document = { querySelector: () => mismatchDialog };
+  try {
+    mod.render();
+    assert.equal(removed, true);
+    assert.equal(mod.host, null);
+  } finally {
+    delete globalThis.document;
+  }
 });
 
 test("WareraApiClient errorCache begrenzt Eintraege und loescht abgelaufene Eintraege", async () => {

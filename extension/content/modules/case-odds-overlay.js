@@ -289,7 +289,10 @@ export class CaseOddsOverlayModule {
 
     const odds = parseCaseOddsFromText(dialog.textContent || "");
     const parsed = parseCaseCountsFromDialog(dialog, odds);
-    if (!parsed) return;
+    if (!parsed) {
+      this.clear();
+      return;
+    }
     const sig = `${parsed.total}|${JSON.stringify(odds)}|${JSON.stringify(parsed.actualCounts)}`;
     if (this.host && this.lastDialog === dialog && dialog.contains(this.host) && this.lastSignature === sig) {
       return;
