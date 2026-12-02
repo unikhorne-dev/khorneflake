@@ -297,9 +297,10 @@ export class BattleOverlayModule {
    */
   _precomputeBothSides() {
     const bonuses = this._readSideBonusesFromDom();
+    const playerMuId = this.fightCost?.player_mu_id || null;
     this.projections = {
-      defender: computeSideBattleProjection(this.fightCost, this.battleData, "defender", bonuses.defender),
-      attacker: computeSideBattleProjection(this.fightCost, this.battleData, "attacker", bonuses.attacker)
+      defender: computeSideBattleProjection(this.fightCost, this.battleData, "defender", bonuses.defender, playerMuId),
+      attacker: computeSideBattleProjection(this.fightCost, this.battleData, "attacker", bonuses.attacker, playerMuId)
     };
   }
 
@@ -317,8 +318,10 @@ export class BattleOverlayModule {
 
     const sig = readBattleEquipmentSignature(document);
     if (!sig || sig === this.lastEquipSig) return;
-    this.lastEquipSig = sig;
+    // Erst nach Ablauf der 60s-Sperre die neue Signatur uebernehmen, damit ein Wechsel
+    // innerhalb des Cooldowns beim naechsten Durchlauf noch nachgeholt wird.
     if (!canTriggerFreshRefresh(this._lastFreshAt)) return;
+    this.lastEquipSig = sig;
 
     clearTimeout(this._refreshTimer);
     this._refreshTimer = setTimeout(() => {
@@ -377,7 +380,10 @@ export class BattleOverlayModule {
         }).catch(() => null)
       ]);
       this.battleData = battleData;
-      this.fightCost = fightCost;
+      // Bei 429/Fehler beim Nachladen (forceRefresh) die vorherigen Werte nicht verwerfen
+      if (fightCost) {
+        this.fightCost = fightCost;
+      }
       this._precomputeBothSides();
     } catch (err) {
       console.warn("[Khorneflake] Battle-Daten Fehler:", err);
@@ -448,7 +454,13 @@ export class BattleOverlayModule {
     // Vorberechnete Projektion fuer diese Partei verwenden (nur bei Bonus-Abweichung aktualisieren)
     let proj = this.projections[side];
     if (!proj || (bonusPct && proj.bonusPct !== bonusPct)) {
-      proj = computeSideBattleProjection(this.fightCost, this.battleData, side, bonusPct);
+      proj = computeSideBattleProjection(
+        this.fightCost,
+        this.battleData,
+        side,
+        bonusPct,
+        this.fightCost?.player_mu_id || null
+      );
       this.projections[side] = proj;
     }
     const sideLabel =

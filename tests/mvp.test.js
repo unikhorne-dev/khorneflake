@@ -1175,6 +1175,34 @@ test("Punkte 19-23: kein 7d aus delta_24h, kein +0.0 Schrott, Live-Kistenpreis, 
   }
 });
 
+test("Offene Auktion (nur currentWinner) gilt nicht als sicherer Vertrag, nur finalWinner", () => {
+  const openBattle = adaptLiveBattle(
+    { attackerCountry: "DE", defenderCountry: "FR" },
+    "b-open",
+    "https://warera.unikhorne.dev",
+    [],
+    [{ battle: "b-open", forCountrySide: "attacker", currentPerK: 0.4, currentWinner: "mu-mine" }]
+  );
+  const fc = {
+    dph: 1000,
+    player_mu_id: "mu-mine",
+    pass: { hits: 10, cost_per_hit: 0.5 },
+    day: { hits: 100 }
+  };
+  const projOpen = computeSideBattleProjection(fc, openBattle, "attacker", 0, "mu-mine");
+  assert.equal(projOpen.contractConfirmed, false);
+
+  const settledBattle = adaptLiveBattle(
+    { attackerCountry: "DE", defenderCountry: "FR" },
+    "b-settled",
+    "https://warera.unikhorne.dev",
+    [],
+    [{ battle: "b-settled", forCountrySide: "attacker", finalPerK: 0.4, finalWinner: "mu-mine" }]
+  );
+  const projSettled = computeSideBattleProjection(fc, settledBattle, "attacker", 0, "mu-mine");
+  assert.equal(projSettled.contractConfirmed, true);
+});
+
 test("Kisten-Bilanz erkennt rote Kisten ohne Common und liest echte Zaehler statt Prozentwerte", () => {
   // Rote Kiste (Case 2 / Elite): kein Common, startet bei Uncommon 50%
   const redText =

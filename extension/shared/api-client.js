@@ -243,6 +243,7 @@ export function adaptLiveFightCost(raw, userId) {
     as_of: raw?._cache?.as_of || null,
     source: "live",
     user_id: raw?.user_id || userId,
+    player_mu_id: raw?.player?.mu?.id || raw?.player?.mu?._id || (typeof raw?.player?.mu === "string" ? raw.player.mu : null) || raw?.mu_id || null,
     food,
     loadout: raw?.loadout || {},
     dph: passHits > 0 ? Math.round(passDamage / passHits) : 0,
@@ -392,7 +393,10 @@ export function adaptLiveBattle(raw, battleId, baseUrl, bountiesRaw = null, auct
     }
     if (!s) continue;
     const cPerK = Number(a.currentPerK ?? a.finalPerK ?? a.perK ?? a.per_k ?? a.rewardPer1k ?? 0);
-    const winnerMu = String(a.finalWinner || a.currentWinner || a.winner || "").trim() || null;
+    // Nur abgeschlossene/gewonnene Auktionen (finalWinner / winner) zaehlen als sicherer Vertrag,
+    // nicht currentWinner einer noch offenen Auktion.
+    const isSettled = Boolean(a.finalWinner || a.winner || a.status === "ended" || a.status === "finished" || a.isEnded === true);
+    const winnerMu = isSettled ? (String(a.finalWinner || a.winner || a.currentWinner || "").trim() || null) : null;
     if (cPerK > 0) {
       sides[s].contracts.push({ per_1k: cPerK, winner_mu: winnerMu });
       if (cPerK > sides[s].contract_per_1k) {
