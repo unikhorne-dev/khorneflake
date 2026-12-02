@@ -944,6 +944,21 @@ test("popup.html und Docs enthalten keine fest codierten Altversionen v0.2.0/v0.
   }
 });
 
+test("adaptLiveMarket behandelt delta_7d immer als Verhaeltnis (auch > 200 %)", () => {
+  const m = adaptLiveMarket(
+    {
+      items: [
+        { code: "rare_spike", label: "Spike", price: 3.5, delta_7d: 2.5 },
+        { code: "iron", label: "Iron", price: 0.95, delta_7d: -0.05 }
+      ]
+    },
+    { cases: [] },
+    "https://warera.unikhorne.dev"
+  );
+  assert.ok(Math.abs(m.items.rare_spike.avg_7d - 1.0) < 0.001);
+  assert.ok(Math.abs(m.items.iron.avg_7d - 1.0) < 0.001);
+});
+
 test("buildUserscript ruft bootWareraOverlay() auf und erzeugt valides Bundle", () => {
   const { outPath } = buildUserscript();
   const src = fs.readFileSync(outPath, "utf8");
