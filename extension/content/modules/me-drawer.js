@@ -25,7 +25,21 @@ export class MeDrawerModule {
   }
 
   mount(settings) {
-    if (this.host) return;
+    this._settings = settings;
+    if (this.host) {
+      const drawer = this.shadow?.querySelector(".we-drawer");
+      if (drawer) {
+        drawer.dir = isRtlLang() ? "rtl" : "ltr";
+        const langBtn = drawer.querySelector("#we-lang-toggle");
+        if (langBtn) langBtn.textContent = getActiveLang().toUpperCase();
+        const closeBtn = drawer.querySelector("#we-drawer-close-btn");
+        if (closeBtn) closeBtn.textContent = tr("Schließen", "Close", "إغلاق");
+      }
+      if (this.isOpen) {
+        this.refresh();
+      }
+      return;
+    }
     const { host, shadow } = createShadowHost("me-drawer");
     this.host = host;
     this.shadow = shadow;

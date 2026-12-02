@@ -37,6 +37,7 @@ import {
   resolveCraftSelection,
   CraftOverlayModule
 } from "../extension/content/modules/craft-overlay.js";
+import { MeDrawerModule } from "../extension/content/modules/me-drawer.js";
 import { formatMarketSummary } from "../extension/content/modules/market-overlay.js";
 import {
   getBattleGradeClass,
@@ -957,6 +958,29 @@ test("adaptLiveMarket behandelt delta_7d immer als Verhaeltnis (auch > 200 %)", 
   );
   assert.ok(Math.abs(m.items.rare_spike.avg_7d - 1.0) < 0.001);
   assert.ok(Math.abs(m.items.iron.avg_7d - 1.0) < 0.001);
+});
+
+test("MeDrawerModule aktualisiert this._settings auch wenn der Drawer bereits gemountet ist", () => {
+  const drawer = new MeDrawerModule();
+  drawer.host = { remove() {} };
+  const langBtn = { textContent: "DE" };
+  const closeBtn = { textContent: "Schließen" };
+  const fakeDrawerEl = {
+    dir: "ltr",
+    querySelector: (sel) => (sel === "#we-lang-toggle" ? langBtn : sel === "#we-drawer-close-btn" ? closeBtn : null)
+  };
+  drawer.shadow = {
+    querySelector: (sel) => (sel === ".we-drawer" ? fakeDrawerEl : null)
+  };
+  drawer._settings = { playerName: "OldName", dataMode: "demo" };
+  setActiveLang("ar");
+  drawer.mount({ playerName: "NewName", dataMode: "live", language: "ar" });
+  assert.equal(drawer._settings.playerName, "NewName");
+  assert.equal(drawer._settings.dataMode, "live");
+  assert.equal(fakeDrawerEl.dir, "rtl");
+  assert.equal(langBtn.textContent, "AR");
+  assert.equal(closeBtn.textContent, "إغلاق");
+  setActiveLang("de");
 });
 
 test("buildUserscript ruft bootWareraOverlay() auf und erzeugt valides Bundle", () => {
