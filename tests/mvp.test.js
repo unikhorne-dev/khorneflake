@@ -62,7 +62,8 @@ import {
   computeCaseLuck,
   classifyRarityFromRgb,
   isCaseOpenDialog,
-  parseFallbackCountsFromText
+  parseFallbackCountsFromText,
+  parseCaseCountsFromDialog
 } from "../extension/content/modules/case-odds-overlay.js";
 import {
   selectBattleLootPills,
@@ -1334,4 +1335,31 @@ test("Kisten-Bilanz erkennt rote Kisten ohne Common und liest echte Zaehler stat
     legendary: 0,
     mythic: 0
   });
+
+  // Punkt 1 (0.2.7): Wenn Summe der gelesenen Zaehler != Gesamtzahl (z.B. 100 Kisten, gelesen 5 und 7) -> null
+  const mismatchDialog = {
+    textContent:
+      "ÖFFNEN 0.5% Mythic 2.5% Legendary 15% Epic 32% Rare 50% Uncommon " +
+      "100 Geöffnete Kisten insgesamt 5 7 ÖFFNEN SCHLIESSEN",
+    querySelectorAll: () => []
+  };
+  assert.equal(parseCaseCountsFromDialog(mismatchDialog, redOdds), null);
+});
+
+test("WareraApiClient errorCache begrenzt Eintraege und loescht abgelaufene Eintraege", async () => {
+  const client = new WareraApiClient({
+    maxErrorEntries: 50,
+    errorTtlMs: 30_000,
+    fetchImpl: async () => ({ ok: false, status: 503, json: async () => ({ error: "down" }) })
+  });
+  for (let i = 0; i < 120; i += 1) {
+    await assert.rejects(() => client.getBattle(`battle-${i}`, { dataMode: "live" }));
+  }
+  assert.ok(client.errorCache.size <= 50, `erwartete <= 50, bekam ${client.errorCache.size}`);
+  // Abgelaufene Eintraege werden beim naechsten Fehler entfernt
+  for (const [, entry] of client.errorCache.entries()) {
+    entry.expiresAt = Date.now() - 1;
+  }
+  await assert.rejects(() => client.getBattle("battle-fresh", { dataMode: "live" }));
+  assert.equal(client.errorCache.size, 1);
 });

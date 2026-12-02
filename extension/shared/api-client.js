@@ -584,15 +584,17 @@ export function adaptLiveLootRadar(raw) {
 }
 
 export const ERROR_CACHE_TTL_MS = 30_000;
+export const ERROR_CACHE_MAX_ENTRIES = 200;
 
 export class WareraApiClient {
   /**
-   * @param {{ fetchImpl?: typeof fetch, cache?: TtlCache, errorTtlMs?: number }} [opts]
+   * @param {{ fetchImpl?: typeof fetch, cache?: TtlCache, errorTtlMs?: number, maxErrorEntries?: number }} [opts]
    */
   constructor(opts = {}) {
     this.fetchImpl = opts.fetchImpl || globalThis.fetch?.bind(globalThis);
     this.cache = opts.cache || new TtlCache();
     this.errorTtlMs = Number(opts.errorTtlMs ?? ERROR_CACHE_TTL_MS);
+    this.maxErrorEntries = Math.max(1, Number(opts.maxErrorEntries ?? ERROR_CACHE_MAX_ENTRIES));
     /** @type {Map<string, { error: Error, expiresAt: number }>} */
     this.errorCache = new Map();
   }
@@ -602,16 +604,32 @@ export class WareraApiClient {
     this.errorCache.clear();
   }
 
+  _pruneErrorCache(now = Date.now()) {
+    for (const [k, entry] of this.errorCache.entries()) {
+      if (now >= entry.expiresAt) this.errorCache.delete(k);
+    }
+    while (this.errorCache.size >= this.maxErrorEntries) {
+      const oldestKey = this.errorCache.keys().next().value;
+      if (oldestKey === undefined) break;
+      this.errorCache.delete(oldestKey);
+    }
+  }
+
   async _withErrorCache(cacheKey, fn, ttlMs = this.errorTtlMs) {
+    const now = Date.now();
     const prev = this.errorCache.get(cacheKey);
-    if (prev && Date.now() < prev.expiresAt) {
-      throw prev.error;
+    if (prev) {
+      if (now < prev.expiresAt) {
+        throw prev.error;
+      }
+      this.errorCache.delete(cacheKey);
     }
     try {
       const value = await fn();
       this.errorCache.delete(cacheKey);
       return value;
     } catch (err) {
+      this._pruneErrorCache(Date.now());
       this.errorCache.set(cacheKey, { error: err, expiresAt: Date.now() + ttlMs });
       throw err;
     }

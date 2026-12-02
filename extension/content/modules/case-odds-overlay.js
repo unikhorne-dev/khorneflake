@@ -147,7 +147,7 @@ export function parseFallbackCountsFromText(text, odds) {
  * Extrahiert Gesamtzahl geoeffneter Kisten, Kisten-Bezeichnung und die einzelnen
  * Seltenheits-Zaehler (anhand ihrer Punkt-Farbe im DOM!) aus dem Dialog.
  */
-function parseCaseCountsFromDialog(dialog, odds) {
+export function parseCaseCountsFromDialog(dialog, odds) {
   const text = (dialog?.textContent || "").replace(/\s+/g, " ");
   const totalMatch = text.match(/(\d[\d.,\s]*)\s*(?:Geöffnete Kisten|Opened cases|Cases opened)/i);
   if (!totalMatch) return null;
@@ -241,10 +241,16 @@ function parseCaseCountsFromDialog(dialog, odds) {
     } else {
       const fallback = parseFallbackCountsFromText(text, odds);
       const fbSum = Object.values(fallback).reduce((acc, n) => acc + n, 0);
-      if (fbSum === total || (matchedByColor === 0 && fbSum > 0)) {
+      if (fbSum === total) {
         Object.assign(actualCounts, fallback);
       }
     }
+  }
+
+  // Nur anzeigen, wenn die Summe der gelesenen Zaehler exakt der Gesamtzahl entspricht
+  const finalSum = Object.values(actualCounts).reduce((acc, n) => acc + n, 0);
+  if (finalSum !== total) {
+    return null;
   }
 
   const caseSubtitle =
