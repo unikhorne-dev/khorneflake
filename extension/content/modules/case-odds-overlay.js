@@ -41,14 +41,18 @@ export function computeCaseLuck(totalOpened, oddsPctMap, actualCounts) {
   const total = Number(totalOpened || 0);
   if (total <= 0) return [];
 
-  return RARITY_ORDER.filter((r) => oddsPctMap[r.key] != null).map((r) => {
+  const present = RARITY_ORDER.filter((r) => oddsPctMap[r.key] != null);
+  return present.map((r, idx) => {
     const pct = Number(oddsPctMap[r.key]);
     const expected = (total * pct) / 100;
     const actual = Number(actualCounts[r.key] || 0);
     const diff = actual - expected;
     const actualPct = (actual / total) * 100;
-    const isLucky = r.higherIsLucky ? diff >= 0.05 : diff <= -0.05;
-    const isUnlucky = r.higherIsLucky ? diff <= -0.05 : diff >= 0.05;
+    // Die niedrigste Seltenheit der jeweiligen Kiste (Common, bei roten Kisten Uncommon)
+    // ist der "Trostpreis": weniger davon ist gluecklich, mehr davon ungluecklich.
+    const higherIsLucky = idx > 0;
+    const isLucky = higherIsLucky ? diff >= 0.05 : diff <= -0.05;
+    const isUnlucky = higherIsLucky ? diff <= -0.05 : diff >= 0.05;
     return {
       key: r.key,
       label: r.label,
@@ -63,12 +67,12 @@ export function computeCaseLuck(totalOpened, oddsPctMap, actualCounts) {
   });
 }
 
-function isCaseOpenDialog(dialog) {
+export function isCaseOpenDialog(dialog) {
   if (!dialog) return false;
   const text = dialog.textContent || "";
   const hasOpenedLine = /geöffnete kisten|opened cases|cases opened/i.test(text);
-  const hasOdds = /%\s*Common/i.test(text) && /%\s*Rare/i.test(text);
-  return hasOpenedLine && hasOdds;
+  const oddsCount = Object.keys(parseCaseOddsFromText(text)).length;
+  return hasOpenedLine && oddsCount >= 2;
 }
 
 /**
@@ -81,11 +85,11 @@ export function classifyRarityFromRgb(r, g, b) {
   const min = Math.min(r, g, b);
   const sat = max - min;
   if (sat < 45) return "common";
-  if (g >= r + 25 && g >= b + 15) return "uncommon";
-  if (b >= g + 20 && r >= g + 20) return "epic";
-  if (b >= r + 45 && b >= g) return "rare";
-  if (r >= b + 45 && g >= b + 35 && r - g < 85) return "legendary";
-  if (r >= g + 40 && r >= b + 40) return "mythic";
+  if (g >= r + 20 && g >= b + 15) return "uncommon";
+  if (b >= g + 20 && r >= g + 15) return "epic";
+  if (b >= r + 35 && b >= g) return "rare";
+  if (r >= b + 35 && g >= b + 30 && Math.abs(r - g) < 85) return "legendary";
+  if (r >= g + 35 && r >= b + 35) return "mythic";
   return null;
 }
 
@@ -98,10 +102,10 @@ function parseRgbString(cssColor) {
 
 function detectRarityFromElement(el) {
   if (!el || typeof getComputedStyle !== "function") return null;
-  const candidates = [el, ...el.querySelectorAll("*")];
+  const candidates = [el, ...(el.querySelectorAll ? el.querySelectorAll("*") : [])];
   for (const node of candidates) {
     const cs = getComputedStyle(node);
-    for (const prop of [cs.backgroundColor, cs.color, cs.borderColor]) {
+    for (const prop of [cs.backgroundColor, cs.color, cs.fill, cs.stroke, cs.borderColor]) {
       const rgb = parseRgbString(prop);
       if (!rgb) continue;
       if (rgb[0] < 45 && rgb[1] < 45 && rgb[2] < 45) continue;
@@ -113,10 +117,37 @@ function detectRarityFromElement(el) {
 }
 
 /**
+ * Fallback-Parser: extrahiert die Zaehler-Zahlen strikt zwischen
+ * "Geöffnete Kisten insgesamt" und dem ersten Button ("ALLE ÖFFNEN" / "ÖFFNEN" / "SCHLIESSEN")
+ * und ordnet sie den in `odds` vorhandenen Seltenheiten zu.
+ */
+export function parseFallbackCountsFromText(text, odds) {
+  const actualCounts = {
+    common: 0,
+    uncommon: 0,
+    rare: 0,
+    epic: 0,
+    legendary: 0,
+    mythic: 0
+  };
+  const src = String(text || "").replace(/\s+/g, " ");
+  const afterMatch = src.match(/(?:Geöffnete Kisten(?:\s+insgesamt)?|Opened cases(?:\s+in total)?|Total cases opened)/i);
+  if (!afterMatch || afterMatch.index == null) return actualCounts;
+  const tail = src.slice(afterMatch.index + afterMatch[0].length);
+  const beforeBtn = tail.split(/(?:ALLE\s+ÖFFNEN|OPEN\s+ALL|ÖFFNEN|OPEN|SCHLIESSEN|CLOSE)/i)[0] || tail;
+  const nums = (beforeBtn.match(/\b\d+\b/g) || []).map(Number);
+  const presentKeys = RARITY_ORDER.filter((r) => !odds || odds[r.key] != null).map((r) => r.key);
+  for (let i = 0; i < presentKeys.length && i < nums.length; i += 1) {
+    actualCounts[presentKeys[i]] = nums[i];
+  }
+  return actualCounts;
+}
+
+/**
  * Extrahiert Gesamtzahl geoeffneter Kisten, Kisten-Bezeichnung und die einzelnen
  * Seltenheits-Zaehler (anhand ihrer Punkt-Farbe im DOM!) aus dem Dialog.
  */
-function parseCaseCountsFromDialog(dialog) {
+function parseCaseCountsFromDialog(dialog, odds) {
   const text = (dialog?.textContent || "").replace(/\s+/g, " ");
   const totalMatch = text.match(/(\d[\d.,\s]*)\s*(?:Geöffnete Kisten|Opened cases|Cases opened)/i);
   if (!totalMatch) return null;
@@ -132,49 +163,87 @@ function parseCaseCountsFromDialog(dialog) {
     mythic: 0
   };
 
-  // Finde den Block rund um "Geöffnete Kisten insgesamt"
-  const openedLabelEl = [...dialog.querySelectorAll("*")].find((el) => {
+  // Finde das Label "Geöffnete Kisten insgesamt" (strikt unterhalb davon liegen die farbigen Zaehler)
+  const allEls = [...dialog.querySelectorAll("*")];
+  const openedLabelEl = allEls.find((el) => {
+    if (el.closest?.("[data-warera-overlay-id]")) return false;
     if (el.children.length > 2) return false;
     const t = (el.textContent || "").trim();
     return /^(?:\d[\d.,\s]*)?\s*(?:Geöffnete Kisten|Opened cases|Cases opened)/i.test(t);
   });
 
-  // Lese die farbigen Einzel-Zaehler (z.B. ●13 ●16 ●9 ●8 ●1) ueber ihre RGB-Farbe aus
-  let matchedByColor = 0;
-  const searchRoot = openedLabelEl?.parentElement?.parentElement || openedLabelEl?.parentElement || dialog;
-  const items = [...searchRoot.querySelectorAll("*")].filter((el) => {
-    if (el.closest?.("[data-warera-overlay-id]")) return false;
-    if (el.closest?.("button")) return false;
-    const t = (el.textContent || "").trim();
-    if (!/^\d{1,6}$/.test(t)) return false;
-    return el.parentElement && el.parentElement.children.length <= 3;
-  });
+  // Finde den ersten Aktions-Button ("ALLE ÖFFNEN" / "ÖFFNEN" / "SCHLIESSEN") als untere Grenze
+  const firstActionBtn = [...dialog.querySelectorAll("button")].find((b) =>
+    /^(?:alle\s+öffnen|open\s+all|öffnen|open|schliessen|close)/i.test((b.textContent || "").trim())
+  );
 
-  const seenContainers = new Set();
-  for (const numEl of items) {
-    const val = Number((numEl.textContent || "").trim());
+  // Nur Elemente nach dem "Geöffnete Kisten"-Label und vor den Buttons pruefen ->
+  // schliesst die Prozent-Leiste oben (35% Common, 37% Uncommon, ...) zu 100% aus!
+  const isAfterOpened = (el) => {
+    if (!openedLabelEl || typeof openedLabelEl.compareDocumentPosition !== "function") return true;
+    const pos = openedLabelEl.compareDocumentPosition(el);
+    return Boolean(pos & 4) && !openedLabelEl.contains(el); // DOCUMENT_POSITION_FOLLOWING = 4
+  };
+  const isBeforeButtons = (el) => {
+    if (!firstActionBtn || typeof firstActionBtn.compareDocumentPosition !== "function") return true;
+    const pos = firstActionBtn.compareDocumentPosition(el);
+    return Boolean(pos & 2); // DOCUMENT_POSITION_PRECEDING = 2
+  };
+
+  let matchedByColor = 0;
+  const orderedDomVals = [];
+  const seenChips = new Set();
+  for (const el of allEls) {
+    if (el.closest?.("[data-warera-overlay-id]")) continue;
+    if (el.closest?.("button")) continue;
+    if (!isAfterOpened(el) || !isBeforeButtons(el)) continue;
+
+    const rawText = (el.textContent || "").trim();
+    if (!/^\d{1,7}$/.test(rawText)) continue;
+    // Falls ein Kind selbst schon diese Zahl traegt, auf das innerste Element warten
+    const childHasNum = [...el.children].some((c) => /^\d{1,7}$/.test((c.textContent || "").trim()));
+    if (childHasNum) continue;
+
+    const val = Number(rawText);
     if (!Number.isFinite(val)) continue;
-    if (val === total && /geöffnete kisten|opened cases|cases opened/i.test(numEl.parentElement?.textContent || "")) {
+    if (val === total && /geöffnete kisten|opened cases|cases opened/i.test(el.parentElement?.textContent || "")) {
       continue;
     }
-    const chip = numEl.parentElement;
-    if (!chip || seenContainers.has(chip)) continue;
-    seenContainers.add(chip);
 
-    const rarity = detectRarityFromElement(chip) || detectRarityFromElement(numEl);
-    if (rarity) {
+    // Bestimme den Chip-Container (enthaelt den farbigen Punkt + diese eine Zahl)
+    const parent = el.parentElement;
+    const parentOnlyThisNum =
+      parent &&
+      (parent.textContent || "").trim() === rawText &&
+      !parent.closest?.("button") &&
+      parent !== dialog;
+    const chip = parentOnlyThisNum ? parent : el;
+    if (!chip || seenChips.has(chip)) continue;
+    seenChips.add(chip);
+    orderedDomVals.push(val);
+
+    const rarity = detectRarityFromElement(chip) || detectRarityFromElement(el);
+    if (rarity && (!odds || odds[rarity] != null)) {
       actualCounts[rarity] = val;
       matchedByColor += 1;
     }
   }
 
-  if (matchedByColor === 0) {
-    const afterIdx = text.search(/(?:Geöffnete Kisten insgesamt|Opened cases in total|Total cases opened)/i);
-    const tail = afterIdx >= 0 ? text.slice(afterIdx) : text;
-    const beforeBtn = tail.split(/(?:ÖFFNEN|OPEN|SCHLIESSEN|CLOSE)/i)[0] || tail;
-    const nums = (beforeBtn.match(/\b\d+\b/g) || []).map(Number);
-    for (let i = 0; i < RARITY_ORDER.length; i += 1) {
-      actualCounts[RARITY_ORDER[i].key] = nums[i] ?? 0;
+  const presentKeys = RARITY_ORDER.filter((r) => !odds || odds[r.key] != null).map((r) => r.key);
+  const colorSum = Object.values(actualCounts).reduce((acc, n) => acc + n, 0);
+  if (matchedByColor === 0 || colorSum !== total) {
+    const domSum = orderedDomVals.reduce((acc, n) => acc + n, 0);
+    if (orderedDomVals.length > 0 && domSum === total && orderedDomVals.length <= presentKeys.length) {
+      for (const k of Object.keys(actualCounts)) actualCounts[k] = 0;
+      for (let i = 0; i < orderedDomVals.length; i += 1) {
+        actualCounts[presentKeys[i]] = orderedDomVals[i];
+      }
+    } else {
+      const fallback = parseFallbackCountsFromText(text, odds);
+      const fbSum = Object.values(fallback).reduce((acc, n) => acc + n, 0);
+      if (fbSum === total || (matchedByColor === 0 && fbSum > 0)) {
+        Object.assign(actualCounts, fallback);
+      }
     }
   }
 
@@ -212,10 +281,9 @@ export class CaseOddsOverlayModule {
       return;
     }
 
-    const parsed = parseCaseCountsFromDialog(dialog);
-    if (!parsed) return;
-
     const odds = parseCaseOddsFromText(dialog.textContent || "");
+    const parsed = parseCaseCountsFromDialog(dialog, odds);
+    if (!parsed) return;
     const sig = `${parsed.total}|${JSON.stringify(odds)}|${JSON.stringify(parsed.actualCounts)}`;
     if (this.host && this.lastDialog === dialog && dialog.contains(this.host) && this.lastSignature === sig) {
       return;

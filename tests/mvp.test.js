@@ -60,7 +60,9 @@ import {
 import {
   parseCaseOddsFromText,
   computeCaseLuck,
-  classifyRarityFromRgb
+  classifyRarityFromRgb,
+  isCaseOpenDialog,
+  parseFallbackCountsFromText
 } from "../extension/content/modules/case-odds-overlay.js";
 import {
   selectBattleLootPills,
@@ -1120,4 +1122,61 @@ test("In-Battle Loot-Radar liest eigenen Schaden aus Fortschrittsleiste und best
   assert.equal(at5k.highest, null);
   assert.equal(at5k.next?.tier, 2);
   assert.equal(at5k.remainingToNext, 3_000);
+});
+
+test("Kisten-Bilanz erkennt rote Kisten ohne Common und liest echte Zaehler statt Prozentwerte", () => {
+  // Rote Kiste (Case 2 / Elite): kein Common, startet bei Uncommon 50%
+  const redText =
+    "ÖFFNEN Waffe 30%, Ausrüstung 70% 0.5% Mythic 2.5% Legendary 15% Epic 32% Rare 50% Uncommon " +
+    "Schnelle Animation 292 Geöffnete Kisten insgesamt 145 107 31 7 2 ÖFFNEN SCHLIESSEN";
+  assert.equal(isCaseOpenDialog({ textContent: redText }), true);
+  const redOdds = parseCaseOddsFromText(redText);
+  assert.equal(redOdds.common, undefined);
+  assert.equal(redOdds.uncommon, 50);
+  assert.equal(redOdds.mythic, 0.5);
+  const redCounts = parseFallbackCountsFromText(redText, redOdds);
+  assert.deepEqual(redCounts, {
+    common: 0,
+    uncommon: 145,
+    rare: 107,
+    epic: 31,
+    legendary: 7,
+    mythic: 2
+  });
+  const redRows = computeCaseLuck(292, redOdds, redCounts);
+  assert.equal(redRows.length, 5);
+  assert.equal(redRows[0].key, "uncommon");
+  assert.equal(redRows[0].actual, 145);
+  // 145 < 146 erwartet -> bei der niedrigsten Stufe einer roten Kiste ist weniger = lucky
+  assert.equal(redRows[0].status, "lucky");
+
+  // Werkzeug-Kiste (48): 13 16 9 8 1 1 (nicht 35 37 20 aus den Prozenten!)
+  const toolText =
+    "ÖFFNEN 0.2% Mythic 1.3% Legendary 6.5% Epic 20% Rare 37% Uncommon 35% Common " +
+    "48 Geöffnete Kisten insgesamt 13 16 9 8 1 1 ÖFFNEN SCHLIESSEN";
+  const toolOdds = parseCaseOddsFromText(toolText);
+  const toolCounts = parseFallbackCountsFromText(toolText, toolOdds);
+  assert.deepEqual(toolCounts, {
+    common: 13,
+    uncommon: 16,
+    rare: 9,
+    epic: 8,
+    legendary: 1,
+    mythic: 1
+  });
+
+  // Gruene Kiste (5356): 3318 1597 387 54 (0 Legendary, 0 Mythic) vor "ALLE ÖFFNEN"
+  const greenText =
+    "ÖFFNEN 0.01% Mythic 0.04% Legendary 0.85% Epic 7.1% Rare 30% Uncommon 62% Common " +
+    "5356 Geöffnete Kisten insgesamt 3318 1597 387 54 ALLE ÖFFNEN 5 ÖFFNEN 5 SCHLIESSEN";
+  const greenOdds = parseCaseOddsFromText(greenText);
+  const greenCounts = parseFallbackCountsFromText(greenText, greenOdds);
+  assert.deepEqual(greenCounts, {
+    common: 3318,
+    uncommon: 1597,
+    rare: 387,
+    epic: 54,
+    legendary: 0,
+    mythic: 0
+  });
 });
