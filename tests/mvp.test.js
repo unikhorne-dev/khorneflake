@@ -846,6 +846,16 @@ test("web-ext ist fest gepinnt (devDependency + Lockfile) und sign-firefox.mjs n
   assert.ok(signSrc.includes("node_modules"));
 });
 
+test("CI-Workflow pinnt alle Actions auf volle 40-Hex-SHAs und enthaelt kein doppeltes gitleaks-action", () => {
+  const ci = fs.readFileSync(path.join(ROOT, ".github", "workflows", "ci.yml"), "utf8");
+  assert.ok(!ci.includes("gitleaks-action"));
+  const usesLines = ci.match(/^\s*-?\s*uses:\s*([^\s#]+)/gm) || [];
+  assert.ok(usesLines.length >= 5);
+  for (const line of usesLines) {
+    assert.match(line, /@[0-9a-f]{40}/, `Action nicht auf Commit-SHA gepinnt: ${line}`);
+  }
+});
+
 test("buildUserscript ruft bootWareraOverlay() auf und erzeugt valides Bundle", () => {
   const { outPath } = buildUserscript();
   const src = fs.readFileSync(outPath, "utf8");
