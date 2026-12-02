@@ -462,13 +462,17 @@ export function adaptLiveContracts(raw) {
   const rows = [];
   for (const z of raw?.rows || []) {
     const combos = z?.combos || {};
-    const combo =
-      combos["high|high"] ||
-      combos["none|high"] ||
-      combos["high|none"] ||
-      combos[z.default] ||
-      Object.values(combos)[0] ||
-      null;
+    let comboKey = null;
+    for (const candidate of ["high|high", "none|high", "high|none", z.default]) {
+      if (candidate && combos[candidate]) {
+        comboKey = candidate;
+        break;
+      }
+    }
+    if (!comboKey) {
+      comboKey = Object.keys(combos)[0] || null;
+    }
+    const combo = comboKey ? combos[comboKey] : null;
     const m0 = Array.isArray(combo?.m) && Array.isArray(combo.m[0]) ? combo.m[0] : null;
     const bonusPct = m0
       ? Number(m0[9] ?? m0[1] ?? 0)
@@ -482,6 +486,8 @@ export function adaptLiveContracts(raw) {
       country: String(z.country || ""),
       opponent: String(z.opponent || ""),
       region: String(z.region || ""),
+      combo_key: comboKey,
+      is_full_order: comboKey === "high|high",
       bonus_pct: bonusPct,
       damage,
       min_per_k: minPerK,

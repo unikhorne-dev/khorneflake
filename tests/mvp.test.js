@@ -43,7 +43,8 @@ import {
 import {
   parseCompactNumber,
   computeAuctionProfit,
-  matchContractRow
+  matchContractRow,
+  resolveAuctionBonus
 } from "../extension/content/modules/auctions-overlay.js";
 import {
   parseCaseOddsFromText,
@@ -752,6 +753,32 @@ test("computeSideBattleProjection zaehlt Vertrag nur bei eigener MU in BTC/Hit, 
   const own = computeSideBattleProjection(fightCost, battle, "attacker", 0, "mu-own");
   assert.equal(own.contractConfirmed, true);
   assert.equal(Number(own.profitPerHit.toFixed(2)), -0.3);
+});
+
+test("resolveAuctionBonus uebernimmt Server-Werte unter 30 % unveraendert und kennzeichnet Ersatz-Combos", () => {
+  const adapted = adaptLiveContracts({
+    rows: [
+      {
+        battle: "b-low",
+        country: "Libya",
+        region: "Tripoli",
+        default: "none|high",
+        combos: {
+          "none|high": { m: [[100000, 15, 0.1, 0, 0, 2, 100000, 0.1, 100000, 15]] }
+        }
+      }
+    ]
+  });
+  const row = adapted.rows[0];
+  assert.equal(row.combo_key, "none|high");
+  assert.equal(row.is_full_order, false);
+  const exact = resolveAuctionBonus(row);
+  assert.equal(exact.bonusPct, 15);
+  assert.ok(!exact.label.includes("volle Orders"));
+
+  const fallback = resolveAuctionBonus(null);
+  assert.equal(fallback.bonusPct, 30);
+  assert.equal(fallback.label, "Annahme: volle Orders +30 %");
 });
 
 test("buildUserscript ruft bootWareraOverlay() auf und erzeugt valides Bundle", () => {

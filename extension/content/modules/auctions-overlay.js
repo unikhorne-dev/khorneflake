@@ -130,6 +130,32 @@ export function matchContractRow(contractRows, { country, cardText }) {
   return null;
 }
 
+/**
+ * Ermittelt Bonus % und korrekte Beschriftung fuer eine Ausschreibungs-Karte.
+ * Gefundene Server-Werte werden unveraendert uebernommen (kein Hochklemmen auf +30 %).
+ * Exportiert fuer direkte Unit-Tests.
+ */
+export function resolveAuctionBonus(matched) {
+  if (matched && Number.isFinite(matched.bonus_pct)) {
+    const bonusPct = Number(matched.bonus_pct);
+    const orderLabel = matched.is_full_order
+      ? "volle Orders"
+      : matched.combo_key
+        ? `Orders (${matched.combo_key})`
+        : "Server-Wert";
+    return {
+      bonusPct,
+      isExact: true,
+      label: `Exakt (+${Math.round(bonusPct)} %: Allianz, SR${matched.cap_pct ? `, Cap ${matched.cap_pct} %` : ""}, ${orderLabel})`
+    };
+  }
+  return {
+    bonusPct: FULL_ORDER_BONUS_PCT,
+    isExact: false,
+    label: `Annahme: volle Orders +${FULL_ORDER_BONUS_PCT} %`
+  };
+}
+
 export class AuctionsOverlayModule {
   constructor() {
     /** @type {HTMLElement[]} */
@@ -193,12 +219,8 @@ export class AuctionsOverlayModule {
       if (!parsed) continue;
 
       const matched = matchContractRow(contractRows, parsed);
-      // Wenn /api/contracts die exakte Schlachtseite hat, nutzen wir deren echten Gesamtbonus
-      // (Allianz + SR + Bunker + Cap + Full Order high|high), sonst Fallback +30% Full Order.
-      const totalBonusPct =
-        matched && Number.isFinite(matched.bonus_pct)
-          ? Math.max(FULL_ORDER_BONUS_PCT, matched.bonus_pct)
-          : FULL_ORDER_BONUS_PCT;
+      const bonusInfo = resolveAuctionBonus(matched);
+      const totalBonusPct = bonusInfo.bonusPct;
 
       const res = computeAuctionProfit(fightCost, {
         ...parsed,
@@ -206,7 +228,6 @@ export class AuctionsOverlayModule {
       });
       if (!res) continue;
 
-      // Falls /api/contracts einen exakten min_per_k liefert (inkl. Vertrag-Fee & SR/Allianz), fuer Break-Even nutzen
       const displayBePer1M =
         matched?.min_per_k != null && Number.isFinite(matched.min_per_k)
           ? matched.min_per_k * 1000
@@ -214,9 +235,7 @@ export class AuctionsOverlayModule {
 
       const signHit = res.netPerHit >= 0 ? "+" : "";
       const signBurst = res.burstNet >= 0 ? "+" : "";
-      const bonusSource = matched
-        ? `Exakt (+${Math.round(totalBonusPct)}%: Allianz, SR${matched.cap_pct ? `, Cap ${matched.cap_pct}%` : ""} & Full Order · DPH ${res.effectiveDph})`
-        : `Full Order (+${res.orderBonusPct}% · DPH ${res.effectiveDph})`;
+      const bonusSource = `${bonusInfo.label} · DPH ${res.effectiveDph}`;
 
       const tooltip = [
         bonusSource,
