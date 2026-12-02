@@ -90,7 +90,9 @@ export function formatMarketSummary(item, livePriceOverride = null) {
       badgeText: `EV ${ev.toFixed(1)} (${sign}${evDiffPct.toFixed(1)}%)`,
       compactLine1: `EV ${evShort}`,
       compactLine2: `${sign}${Math.round(evDiffPct)}%`,
-      metaText: isGoodDeal ? tr("Unter Fair Value", "Below Fair Value") : tr("Über Fair Value", "Above Fair Value")
+      metaText: isGoodDeal
+        ? tr("Unter Fair Value", "Below Fair Value", "أقل من القيمة العادلة")
+        : tr("Über Fair Value", "Above Fair Value", "أعلى من القيمة العادلة")
     };
   }
 
@@ -109,7 +111,7 @@ export function formatMarketSummary(item, livePriceOverride = null) {
     badgeText: `7d ${sign}${diffPct.toFixed(1)}%`,
     compactLine1: `${sign}${diffPct.toFixed(1)}%`,
     compactLine2: null,
-    metaText: `Ø7d ${avg.toFixed(2)} · ${tr("Aktuell", "Now")} ${price.toFixed(2)}`
+    metaText: `Ø7d ${avg.toFixed(2)} · ${tr("Aktuell", "Now", "الحالي")} ${price.toFixed(2)}`
   };
 }
 

@@ -42,7 +42,7 @@ export class PlayerOverlayModule {
 
       const sanctionHtml =
         p.active_sanctions > 0
-          ? `<span class="we-badge we-badge--neg">${escapeHtml(tr("Gesperrt", "Banned"))}</span>`
+          ? `<span class="we-badge we-badge--neg">${escapeHtml(tr("Gesperrt", "Banned", "محظور"))}</span>`
           : "";
 
       const bar = document.createElement("div");
@@ -59,7 +59,7 @@ export class PlayerOverlayModule {
           ${p.source === "demo" ? `<span class="we-badge we-badge--demo">DEMO</span>` : ""}
         </div>
         <div class="we-bar__group">
-          <a class="we-link" href="${escapeHtml(safeHttpsUrl(p.profile_url, "https://warera.unikhorne.dev/player"))}" target="_blank" rel="noopener">${escapeHtml(tr("Volles Profil →", "Full Profile →"))}</a>
+          <a class="we-link" href="${escapeHtml(safeHttpsUrl(p.profile_url, "https://warera.unikhorne.dev/player"))}" target="_blank" rel="noopener">${escapeHtml(tr("Volles Profil →", "Full Profile →", "الملف الكامل →"))}</a>
         </div>
       `;
 
@@ -142,7 +142,7 @@ export class PlayerOverlayModule {
 
     card.style.left = `${left}px`;
     card.style.top = `${top}px`;
-    card.innerHTML = `<div style="color:#94a3b8;font-size:12px;">${escapeHtml(tr("Lade", "Loading"))} ${escapeHtml(playerKey)}...</div>`;
+    card.innerHTML = `<div style="color:#94a3b8;font-size:12px;">${escapeHtml(tr("Lade", "Loading", "جاري التحميل"))} ${escapeHtml(playerKey)}...</div>`;
     card.classList.add("is-visible");
 
     try {
@@ -167,13 +167,13 @@ export class PlayerOverlayModule {
             <span class="we-metric__value">Lvl ${escapeHtml(p.level)} · P${formatNumber(p.prestige)}</span>
           </div>
           <div class="we-metric">
-            <span class="we-metric__label">${escapeHtml(tr("Land", "Country"))}</span>
+            <span class="we-metric__label">${escapeHtml(tr("Land", "Country", "الدولة"))}</span>
             <span class="we-metric__value">${escapeHtml(p.country || "–")}</span>
           </div>
         </div>
         <div class="we-hover-card__footer">
-          <span>MU: ${escapeHtml(p.unit_name || tr("Keine", "None"))}</span>
-          <span>${p.active_sanctions > 0 ? `⚠️ ${escapeHtml(tr("Gesperrt", "Banned"))}` : ""}</span>
+          <span>MU: ${escapeHtml(p.unit_name || tr("Keine", "None", "لا يوجد"))}</span>
+          <span>${p.active_sanctions > 0 ? `⚠️ ${escapeHtml(tr("Gesperrt", "Banned", "محظور"))}` : ""}</span>
         </div>
       `;
     } catch {

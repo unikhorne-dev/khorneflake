@@ -8,6 +8,7 @@ import { ROLE_PRESETS } from "../extension/shared/config.js";
 import {
   resolveLang,
   resolveApiLang,
+  isRtlLang,
   nextCycleLang,
   setActiveLang,
   tr
@@ -888,25 +889,32 @@ test("packageZips schreibt ausschliesslich POSIX-Schraegstriche (/) ohne Backsla
   }
 });
 
-test("i18n unterstuetzt DE/EN vollstaendig ohne ASCII-Umlaute und uebergibt lang an /api/me", async () => {
+test("i18n unterstuetzt DE/EN/AR inkl. RTL vollstaendig ohne ASCII-Umlaute und uebergibt lang an /api/me", async () => {
   assert.equal(resolveLang("auto", "de-DE"), "de");
-  assert.equal(resolveLang("auto", "en-US"), "en");
+  assert.equal(resolveLang("auto", "ar-EG"), "ar");
   assert.equal(resolveLang("auto", "fr-FR"), "en");
+  assert.equal(isRtlLang("ar"), true);
+  assert.equal(isRtlLang("de"), false);
   assert.equal(nextCycleLang("de"), "en");
-  assert.equal(nextCycleLang("en"), "de");
-  assert.equal(resolveApiLang("en"), "en");
+  assert.equal(nextCycleLang("en"), "ar");
+  assert.equal(nextCycleLang("ar"), "de");
+  assert.equal(resolveApiLang("ar"), "en");
   assert.equal(resolveApiLang("de"), "de");
 
+  setActiveLang("ar");
+  assert.equal(tr("Schließen", "Close", "إغلاق"), "إغلاق");
+  assert.equal(formatMarketSummary({ name: "Case", kind: "case", current_price: 20, avg_7d: 20, fair_value_ev: 25 }).metaText, "أقل من القيمة العادلة");
+  assert.ok(resolveAuctionBonus(null).label.includes("أوامر كاملة"));
   setActiveLang("en");
-  assert.equal(tr("Schließen", "Close"), "Close");
+  assert.equal(tr("Schließen", "Close", "إغلاق"), "Close");
   assert.equal(formatMarketSummary({ name: "Case", kind: "case", current_price: 20, avg_7d: 20, fair_value_ev: 25 }).metaText, "Below Fair Value");
   assert.ok(resolveAuctionBonus(null).label.includes("Assumed: full orders"));
   setActiveLang("de");
-  assert.equal(tr("Schließen", "Close"), "Schließen");
+  assert.equal(tr("Schließen", "Close", "إغلاق"), "Schließen");
   assert.equal(formatMarketSummary({ name: "Case", kind: "case", current_price: 20, avg_7d: 20, fair_value_ev: 25 }).metaText, "Unter Fair Value");
 
   const popupHtml = fs.readFileSync(path.join(ROOT, "extension", "popup", "popup.html"), "utf8");
-  assert.ok(!popupHtml.includes('value="ar"'));
+  assert.ok(popupHtml.includes('<option value="ar">العربية</option>'));
   assert.ok(!/\b(verfuegbar|fuer|Vorfuehrung|Haendler|Kampf-Uebersicht)\b/.test(popupHtml));
 
   const seenUrls = [];
@@ -984,12 +992,13 @@ test("MeDrawerModule aktualisiert this._settings auch wenn der Drawer bereits ge
     querySelector: (sel) => (sel === ".we-drawer" ? fakeDrawerEl : null)
   };
   drawer._settings = { playerName: "OldName", dataMode: "demo" };
-  setActiveLang("en");
-  drawer.mount({ playerName: "NewName", dataMode: "live", language: "en" });
+  setActiveLang("ar");
+  drawer.mount({ playerName: "NewName", dataMode: "live", language: "ar" });
   assert.equal(drawer._settings.playerName, "NewName");
   assert.equal(drawer._settings.dataMode, "live");
-  assert.equal(langBtn.textContent, "EN");
-  assert.equal(closeBtn.textContent, "Close");
+  assert.equal(fakeDrawerEl.dir, "rtl");
+  assert.equal(langBtn.textContent, "AR");
+  assert.equal(closeBtn.textContent, "إغلاق");
   setActiveLang("de");
 });
 

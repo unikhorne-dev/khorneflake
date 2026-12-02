@@ -140,20 +140,24 @@ export function resolveAuctionBonus(matched) {
   if (matched && Number.isFinite(matched.bonus_pct)) {
     const bonusPct = Number(matched.bonus_pct);
     const orderLabel = matched.is_full_order
-      ? tr("volle Orders", "full orders")
+      ? tr("volle Orders", "full orders", "أوامر كاملة")
       : matched.combo_key
         ? `Orders (${matched.combo_key})`
-        : tr("Server-Wert", "server value");
+        : tr("Server-Wert", "server value", "قيمة الخادم");
     return {
       bonusPct,
       isExact: true,
-      label: `${tr("Exakt", "Exact")} (+${Math.round(bonusPct)} %: ${tr("Allianz", "Alliance")}, SR${matched.cap_pct ? `, Cap ${matched.cap_pct} %` : ""}, ${orderLabel})`
+      label: `${tr("Exakt", "Exact", "دقيق")} (+${Math.round(bonusPct)} %: ${tr("Allianz", "Alliance", "التحالف")}, SR${matched.cap_pct ? `, Cap ${matched.cap_pct} %` : ""}, ${orderLabel})`
     };
   }
   return {
     bonusPct: FULL_ORDER_BONUS_PCT,
     isExact: false,
-    label: tr(`Annahme: volle Orders +${FULL_ORDER_BONUS_PCT} %`, `Assumed: full orders +${FULL_ORDER_BONUS_PCT} %`)
+    label: tr(
+      `Annahme: volle Orders +${FULL_ORDER_BONUS_PCT} %`,
+      `Assumed: full orders +${FULL_ORDER_BONUS_PCT} %`,
+      `افتراض: أوامر كاملة +${FULL_ORDER_BONUS_PCT} %`
+    )
   };
 }
 
@@ -240,11 +244,11 @@ export class AuctionsOverlayModule {
 
       const tooltip = [
         bonusSource,
-        `${tr("Bei aktuellem Preis", "At current price")} (${parsed.pricePer1M}/1M): ${tr("Netto", "Net")} ${res.netPer1M >= 0 ? "+" : ""}${res.netPer1M.toFixed(1)} BTC/1M`,
-        `${tr("Kosten", "Cost")} ${res.costPer1M.toFixed(1)}/1M · Loot ${res.lootPer1M.toFixed(1)}/1M`,
-        `${tr("Deine Burst-Auszahlung", "Your burst payout")}: ${res.burstPayout.toFixed(1)} BTC`,
+        `${tr("Bei aktuellem Preis", "At current price", "بالسعر الحالي")} (${parsed.pricePer1M}/1M): ${tr("Netto", "Net", "الصافي")} ${res.netPer1M >= 0 ? "+" : ""}${res.netPer1M.toFixed(1)} BTC/1M`,
+        `${tr("Kosten", "Cost", "التكلفة")} ${res.costPer1M.toFixed(1)}/1M · Loot ${res.lootPer1M.toFixed(1)}/1M`,
+        `${tr("Deine Burst-Auszahlung", "Your burst payout", "عائد الاندفاع")}: ${res.burstPayout.toFixed(1)} BTC`,
         res.bidNetPer1M != null
-          ? `${tr("Bei Gebot", "At bid")} (${parsed.bidPer1M}/1M): ${tr("Netto", "Net")} ${res.bidNetPer1M >= 0 ? "+" : ""}${res.bidNetPer1M.toFixed(1)} BTC/1M`
+          ? `${tr("Bei Gebot", "At bid", "عند المزايدة")} (${parsed.bidPer1M}/1M): ${tr("Netto", "Net", "الصافي")} ${res.bidNetPer1M >= 0 ? "+" : ""}${res.bidNetPer1M.toFixed(1)} BTC/1M`
           : null
       ]
         .filter(Boolean)

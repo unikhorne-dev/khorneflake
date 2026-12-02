@@ -216,13 +216,13 @@ export class CraftOverlayModule {
       ${isDemo ? `<span class="we-badge we-badge--demo">DEMO</span>` : ""}
       ${
         summary
-          ? `<span class="we-badge ${summary.positive ? "we-badge--pos" : "we-badge--neg"}">${escapeHtml(tr("Marge", "Margin"))} ${escapeHtml(summary.marginText)}</span>
+          ? `<span class="we-badge ${summary.positive ? "we-badge--pos" : "we-badge--neg"}">${escapeHtml(tr("Marge", "Margin", "الهامش"))} ${escapeHtml(summary.marginText)}</span>
              <span class="we-craft-chip__meta">${escapeHtml(summary.costVsPrice)}</span>`
           : ""
       }
       ${
         sel.floorEntry?.floor_btc != null
-          ? `<span class="we-badge we-badge--warn">${escapeHtml(tr("Schrott", "Scrap"))} ${Number(sel.floorEntry.floor_btc).toFixed(1)} BTC</span>`
+          ? `<span class="we-badge we-badge--warn">${escapeHtml(tr("Schrott", "Scrap", "الخردة"))} ${Number(sel.floorEntry.floor_btc).toFixed(1)} BTC</span>`
           : ""
       }
     `;

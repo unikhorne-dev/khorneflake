@@ -241,11 +241,15 @@ export function formatLootPayoutHint(endsAt, nowMs = Date.now()) {
   const ts = typeof endsAt === "number" ? (endsAt < 1e12 ? endsAt * 1000 : endsAt) : Date.parse(String(endsAt));
   if (!Number.isFinite(ts)) return "";
   const diffMin = Math.round((ts - nowMs) / 60_000);
-  if (diffMin <= 0) return tr("Auszahlung fällig", "payout due");
-  if (diffMin < 60) return tr(`Auszahlung in ~${diffMin}m`, `payout in ~${diffMin}m`);
+  if (diffMin <= 0) return tr("Auszahlung fällig", "payout due", "استحقاق التوزيع");
+  if (diffMin < 60) return tr(`Auszahlung in ~${diffMin}m`, `payout in ~${diffMin}m`, `التوزيع خلال ~${diffMin} د`);
   const h = Math.floor(diffMin / 60);
   const m = diffMin % 60;
-  return tr(`Auszahlung in ~${h}h${m > 0 ? ` ${m}m` : ""}`, `payout in ~${h}h${m > 0 ? ` ${m}m` : ""}`);
+  return tr(
+    `Auszahlung in ~${h}h${m > 0 ? ` ${m}m` : ""}`,
+    `payout in ~${h}h${m > 0 ? ` ${m}m` : ""}`,
+    `التوزيع خلال ~${h} س${m > 0 ? ` ${m} د` : ""}`
+  );
 }
 
 export class LootRadarOverlayModule {
@@ -397,11 +401,11 @@ export class LootRadarOverlayModule {
 
     const tooltip = pills
       .map((p) => {
-        const poolLabel = p.pool === "round" ? tr("Runde", "Round") : tr("Schlacht", "Battle");
+        const poolLabel = p.pool === "round" ? tr("Runde", "Round", "جولة") : tr("Schlacht", "Battle", "معركة");
         const pHint = formatLootPayoutHint(p.ends_at);
         const pStr = pHint ? `, ${pHint}` : "";
         const worthStr = p.known
-          ? ` (${tr("Wert", "val")} ~${p.itemValue.toFixed(1)} vs. ${tr("Gesamtkosten", "total cost")} ~${p.damageCost.toFixed(1)} BTC)`
+          ? ` (${tr("Wert", "val", "القيمة")} ~${p.itemValue.toFixed(1)} vs. ${tr("Gesamtkosten", "total cost", "التكلفة الإجمالية")} ~${p.damageCost.toFixed(1)} BTC)`
           : "";
         return `${p.meta.label} ${p.code} (${poolLabel}${pStr}): ${formatNumber(p.need)} DMG${worthStr}`;
       })
@@ -412,7 +416,7 @@ export class LootRadarOverlayModule {
         ? `<span style="display:inline-flex;align-items:center;padding:1.5px 5px;border-radius:999px;font-size:9.5px;font-weight:800;background:rgba(120,53,15,0.88);border:1px solid rgba(245,158,11,0.6);color:#fde68a;white-space:nowrap;">DEMO</span>`
         : "";
     const stalePill = lootData.stale
-      ? `<span style="display:inline-flex;align-items:center;padding:1.5px 5px;border-radius:999px;font-size:9.5px;font-weight:700;background:rgba(120,53,15,0.75);border:1px solid rgba(245,158,11,0.45);color:#fde68a;white-space:nowrap;">${escapeHtml(tr("Cache", "Stale"))}</span>`
+      ? `<span style="display:inline-flex;align-items:center;padding:1.5px 5px;border-radius:999px;font-size:9.5px;font-weight:700;background:rgba(120,53,15,0.75);border:1px solid rgba(245,158,11,0.45);color:#fde68a;white-space:nowrap;">${escapeHtml(tr("Cache", "Stale", "مؤقت"))}</span>`
       : "";
     const payoutBadge = payoutText
       ? `<span style="font-size:9.5px;color:#94a3b8;white-space:nowrap;">⏱ ${escapeHtml(payoutText)}</span>`
@@ -420,7 +424,7 @@ export class LootRadarOverlayModule {
 
     const pillsHtml = pills
       .map((p) => {
-        const poolTag = p.pool === "round" ? tr("R", "R") : tr("S", "B");
+        const poolTag = p.pool === "round" ? tr("R", "R", "ج") : tr("S", "B", "م");
         return `
           <span style="display:inline-flex;align-items:center;gap:2.5px;padding:1.5px 5px;border-radius:999px;font-size:10px;font-weight:700;background:${p.meta.bg};${lootPillBorderCss(p)}color:${p.meta.color};white-space:nowrap;flex-shrink:0;">
             <span style="font-size:8.5px;opacity:0.85;">${escapeHtml(poolTag)}</span>
@@ -480,15 +484,15 @@ export class LootRadarOverlayModule {
         .sort((a, b) => b.tier - a.tier)
         .map((it) => {
           const meta = LOOT_TIERS[it.tier];
-          const poolLabel = it.pool === "round" ? tr("Runde", "Round") : tr("Schlacht", "Battle");
+          const poolLabel = it.pool === "round" ? tr("Runde", "Round", "جولة") : tr("Schlacht", "Battle", "معركة");
           const payoutHint = formatLootPayoutHint(it.ends_at);
           const payoutStr = payoutHint ? `, ${payoutHint}` : "";
-          const staleStr = lootData?.stale ? ` [${tr("Cache", "stale")}]` : "";
+          const staleStr = lootData?.stale ? ` [${tr("Cache", "stale", "مؤقت")}]` : "";
           const w = evaluateLootWorth(it, this._cachedFightCost, bonusPct);
           if (w.known) {
             const mark = w.worth ? "✓ " : "✕ ";
             const netSign = w.net >= 0 ? "+" : "";
-            const worthStr = ` (${tr("Wert", "val")} ~${w.itemValue.toFixed(1)} vs. ${tr("Kosten", "cost")} ~${w.damageCost.toFixed(1)} BTC, ${netSign}${w.net.toFixed(1)} BTC)`;
+            const worthStr = ` (${tr("Wert", "val", "القيمة")} ~${w.itemValue.toFixed(1)} vs. ${tr("Kosten", "cost", "التكلفة")} ~${w.damageCost.toFixed(1)} BTC, ${netSign}${w.net.toFixed(1)} BTC)`;
             return `${mark}${meta?.label || it.tier} ${it.code} (${poolLabel}${payoutStr}): ${formatNumber(it.need)} DMG${worthStr}${staleStr}`;
           }
           const val = Number(it.value ?? it.price ?? 0);

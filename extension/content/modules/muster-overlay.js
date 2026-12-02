@@ -49,7 +49,7 @@ export class MusterOverlayModule {
           </div>
           ${
             r.awake != null && data.unit.members_total != null
-              ? `<span class="we-badge we-badge--pos">${escapeHtml(tr("Wach", "Awake"))}: ${escapeHtml(r.awake)}/${escapeHtml(data.unit.members_total)}</span>`
+              ? `<span class="we-badge we-badge--pos">${escapeHtml(tr("Wach", "Awake", "نشط"))}: ${escapeHtml(r.awake)}/${escapeHtml(data.unit.members_total)}</span>`
               : ""
           }
           ${
@@ -67,7 +67,7 @@ export class MusterOverlayModule {
           ${data.source === "demo" ? `<span class="we-badge we-badge--demo">DEMO</span>` : ""}
         </div>
         <div class="we-bar__group">
-          <a class="we-link" href="${escapeHtml(data.muster_url)}" target="_blank" rel="noopener">${escapeHtml(tr("Volles /muster Roster →", "Full /muster roster →"))}</a>
+          <a class="we-link" href="${escapeHtml(data.muster_url)}" target="_blank" rel="noopener">${escapeHtml(tr("Volles /muster Roster →", "Full /muster roster →", "قائمة الحشد الكاملة →"))}</a>
         </div>
       `;
 

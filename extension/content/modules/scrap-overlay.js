@@ -102,14 +102,14 @@ export function formatScrapBadge(floorEntry, listedPrice = null, minRoiPct = DEF
       badgeText: isSnipe
         ? `SNIPE +${flip.toFixed(2)} (+${Math.round(roiPct)}%)`
         : hasPositiveBadge
-          ? `${tr("Schrott", "Scrap")} +${flip.toFixed(2)} BTC`
-          : `${tr("Schrott", "Scrap")} ${scrapBtc.toFixed(2)} BTC`,
+          ? `${tr("Schrott", "Scrap", "الخردة")} +${flip.toFixed(2)} BTC`
+          : `${tr("Schrott", "Scrap", "الخردة")} ${scrapBtc.toFixed(2)} BTC`,
       compactText: isSnipe
         ? `SNIPE +${flip.toFixed(1)}`
         : isFlip
           ? `+${flip.toFixed(1)}`
           : `♻ ${compactVal}`,
-      tooltip: `${tr("Zerlegewert", "Scrap value")}: ${scrapBtc.toFixed(2)} BTC (${yieldN} Scraps) vs. ${tr("Preis", "Price")} ${listedPrice.toFixed(2)} BTC (${roiPct >= 0 ? "+" : ""}${roiPct.toFixed(1)}% ROI)`
+      tooltip: `${tr("Zerlegewert", "Scrap value", "قيمة التفكيك")}: ${scrapBtc.toFixed(2)} BTC (${yieldN} Scraps) vs. ${tr("Preis", "Price", "السعر")} ${listedPrice.toFixed(2)} BTC (${roiPct >= 0 ? "+" : ""}${roiPct.toFixed(1)}% ROI)`
     };
   }
 
@@ -117,9 +117,9 @@ export function formatScrapBadge(floorEntry, listedPrice = null, minRoiPct = DEF
     isFlip: false,
     isSnipe: false,
     roiPct: null,
-    badgeText: `${tr("Schrott", "Scrap")} ${scrapBtc.toFixed(2)} BTC`,
+    badgeText: `${tr("Schrott", "Scrap", "الخردة")} ${scrapBtc.toFixed(2)} BTC`,
     compactText: `♻ ${compactVal}`,
-    tooltip: `${tr("Zerlegewert", "Scrap value")} (${floorEntry.label || floorEntry.rarity}): ${scrapBtc.toFixed(2)} BTC (${yieldN} Scraps)`
+    tooltip: `${tr("Zerlegewert", "Scrap value", "قيمة التفكيك")} (${floorEntry.label || floorEntry.rarity}): ${scrapBtc.toFixed(2)} BTC (${yieldN} Scraps)`
   };
 }
 

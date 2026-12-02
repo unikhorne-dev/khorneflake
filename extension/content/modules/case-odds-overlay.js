@@ -339,13 +339,13 @@ export class CaseOddsOverlayModule {
       .join("");
 
     const titleText = parsed.caseSubtitle
-      ? `${tr("Kisten-Bilanz", "Case Luck")} · ${parsed.caseSubtitle}`
-      : tr("Kisten-Bilanz vs. Lootchance", "Case Luck vs. Odds");
+      ? `${tr("Kisten-Bilanz", "Case Luck", "إحصائيات الصناديق")} · ${parsed.caseSubtitle}`
+      : tr("Kisten-Bilanz vs. Lootchance", "Case Luck vs. Odds", "إحصائيات الصناديق مقابل الاحتمالات");
 
     box.innerHTML = `
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;">
         <span class="we-bar__brand">${escapeHtml(titleText)}</span>
-        <span style="font-size:10.5px;color:#94a3b8;">${escapeHtml(parsed.total)} ${escapeHtml(tr("Kisten · Ist / Erwartet", "cases · Actual / Expected"))}</span>
+        <span style="font-size:10.5px;color:#94a3b8;">${escapeHtml(parsed.total)} ${escapeHtml(tr("Kisten · Ist / Erwartet", "cases · Actual / Expected", "صناديق · الفعلي / المتوقع"))}</span>
       </div>
       <div style="display:flex;flex-wrap:wrap;gap:5px;">
         ${pillsHtml}

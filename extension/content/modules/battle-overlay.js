@@ -33,7 +33,7 @@ export function formatHitProfit(fightCost) {
   return {
     positive,
     text: `${sign}${val.toFixed(2)} BTC/Hit`,
-    tooltip: `${tr("Erlös", "Income")} ${inc.toFixed(2)} − ${tr("Kosten", "Cost")} ${cost.toFixed(2)} BTC/Hit`
+    tooltip: `${tr("Erlös", "Income", "العائد")} ${inc.toFixed(2)} − ${tr("Kosten", "Cost", "التكلفة")} ${cost.toFixed(2)} BTC/Hit`
   };
 }
 
@@ -464,18 +464,18 @@ export class BattleOverlayModule {
       this.projections[side] = proj;
     }
     const sideLabel =
-      side === "defender" ? tr("VERTEIDIGEN", "DEFEND") : tr("ANGREIFEN", "ATTACK");
+      side === "defender" ? tr("VERTEIDIGEN", "DEFEND", "دفاع") : tr("ANGREIFEN", "ATTACK", "هجوم");
 
     if (!proj) {
-      pop.innerHTML = `<div style="color:#94a3b8;font-size:12px;">${escapeHtml(tr(`Lade Schadenspotenzial für ${sideLabel}...`, `Loading damage projection for ${sideLabel}...`))}</div>`;
+      pop.innerHTML = `<div style="color:#94a3b8;font-size:12px;">${escapeHtml(tr(`Lade Schadenspotenzial für ${sideLabel}...`, `Loading damage projection for ${sideLabel}...`, `جاري تحميل توقعات الضرر لـ ${sideLabel}...`))}</div>`;
     } else {
       const sign = proj.positive ? "+" : "";
       const bountyText =
         proj.bountyPer1k > 0
           ? `${proj.bountyPer1k.toFixed(2)} /1k (Burst ~${proj.burstBounty.toFixed(1)} BTC)`
           : proj.bountiesLoaded
-            ? tr("Kein Kopfgeld", "No bounty")
-            : tr("Kopfgeld nicht geladen", "Bounty unavailable");
+            ? tr("Kein Kopfgeld", "No bounty", "لا توجد مكافأة")
+            : tr("Kopfgeld nicht geladen", "Bounty unavailable", "المكافأة غير متاحة");
       const contractText =
         proj.contractPer1k > 0
           ? `${proj.contractPer1k.toFixed(2)} /1k (Burst ~${proj.burstContract.toFixed(1)} BTC)`
@@ -496,7 +496,7 @@ export class BattleOverlayModule {
 
         <div class="we-battle-hud__row">
           <div class="we-metric">
-            <span class="we-metric__label">${escapeHtml(tr("DPH (inkl. Bonus)", "DPH (incl. bonus)"))}</span>
+            <span class="we-metric__label">${escapeHtml(tr("DPH (inkl. Bonus)", "DPH (incl. bonus)", "الضرر/ضربة (شامل المكافأة)"))}</span>
             <span class="we-metric__value">${formatNumber(proj.effectiveDph)}</span>
           </div>
           <div class="we-metric">
@@ -504,22 +504,22 @@ export class BattleOverlayModule {
             <span class="we-metric__value">${formatNumber(proj.effectiveBurst)}</span>
           </div>
           <div class="we-metric">
-            <span class="we-metric__label">${escapeHtml(tr("24h Potenzial", "24h Potential"))}</span>
+            <span class="we-metric__label">${escapeHtml(tr("24h Potenzial", "24h Potential", "إمكانات 24 ساعة"))}</span>
             <span class="we-metric__value">${formatNumber(proj.effective24h)}</span>
           </div>
         </div>
 
         <div class="we-battle-hud__row" style="justify-content:space-between;font-size:11px;color:#cbd5e1;border-top:1px solid rgba(148,163,184,0.16);padding-top:6px;">
-          <span>${escapeHtml(tr("Kopfgeld", "Bounty"))}: <strong>${escapeHtml(bountyText)}</strong></span>
+          <span>${escapeHtml(tr("Kopfgeld", "Bounty", "المكافأة"))}: <strong>${escapeHtml(bountyText)}</strong></span>
           ${
             contractText
-              ? `<span>${escapeHtml(proj.contractConfirmed ? tr("Vertrag", "Contract") : tr("Vertrag (möglich)", "Contract (possible)"))}: <strong style="color:#7dd3fc;">${escapeHtml(contractText)}</strong></span>`
+              ? `<span>${escapeHtml(proj.contractConfirmed ? tr("Vertrag", "Contract", "العقد") : tr("Vertrag (möglich)", "Contract (possible)", "العقد (محتمل)"))}: <strong style="color:#7dd3fc;">${escapeHtml(contractText)}</strong></span>`
               : ""
           }
         </div>
 
         <div class="we-battle-hud__row" style="justify-content:space-between;font-size:10.5px;color:#94a3b8;">
-          <span>${escapeHtml(tr("Erlös", "Income"))} ${proj.incomePerHit.toFixed(2)} − ${escapeHtml(tr("Kosten", "Cost"))} ${proj.costPerHit.toFixed(2)} · ${escapeHtml(this.fightCost?.loadout?.weapon || "–")}</span>
+          <span>${escapeHtml(tr("Erlös", "Income", "العائد"))} ${proj.incomePerHit.toFixed(2)} − ${escapeHtml(tr("Kosten", "Cost", "التكلفة"))} ${proj.costPerHit.toFixed(2)} · ${escapeHtml(this.fightCost?.loadout?.weapon || "–")}</span>
           <span>${escapeHtml(formatCacheAge(this.fightCost?.as_of))}</span>
         </div>
       `;
