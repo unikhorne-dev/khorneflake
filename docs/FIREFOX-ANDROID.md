@@ -6,7 +6,7 @@ Khorneflake ist vollständig für Touch-Displays optimiert (`🛡 Def` / `⚔ At
 
 ## Weg A: Firefox für Android (1-Klick-Install + Auto-Update über `warera.unikhorne.dev`)
 
-Mozilla erlaubt es, Add-ons **kostenlos und ohne Store-Listung** (*„On your own“ / Unlisted*) signieren zu lassen. Die signierte `.xpi`-Datei wird anschließend einfach auf `warera.unikhorne.dev/static/extension/` abgelegt — Firefox für Android installiert sie dann direkt per Antippen und aktualisiert sie automatisch.
+Mozilla erlaubt es, Add-ons **kostenlos und ohne Store-Listung** (*„On your own“ / Unlisted*) signieren zu lassen. Die signierte `.xpi`-Datei wird anschließend einfach auf `warera.unikhorne.dev/static/extension/` abgelegt. Firefox für Android installiert sie dann direkt per Antippen und aktualisiert sie automatisch.
 
 ### Einmalig signieren (ca. 2 Minuten)
 1. Kostenloses Entwicklerkonto auf https://addons.mozilla.org/developers/ erstellen.
@@ -20,8 +20,8 @@ Mozilla erlaubt es, Add-ons **kostenlos und ohne Store-Listung** (*„On your ow
        "khorneflake@unikhorne.dev": {
          "updates": [
            {
-             "version": "0.2.1",
-             "update_link": "https://warera.unikhorne.dev/static/extension/khorneflake-v0.2.1.xpi"
+             "version": "<version>",
+             "update_link": "https://warera.unikhorne.dev/static/extension/khorneflake-v<version>.xpi"
            }
          ]
        }
@@ -32,11 +32,11 @@ Mozilla erlaubt es, Add-ons **kostenlos und ohne Store-Listung** (*„On your ow
 ### Installation für Android-Spieler (Firefox)
 1. In **Firefox für Android** auf `https://warera.unikhorne.dev/extension` gehen.
 2. Auf die signierte **`.xpi`** tippen → **„Hinzufügen“** bestätigen.
-3. `https://app.warera.io` öffnen und im Menü **„Zum Startbildschirm hinzufügen“** wählen — ab sofort startet War Era wie eine App inkl. aller Khorneflake-Overlays.
+3. `https://app.warera.io` öffnen und im Menü **„Zum Startbildschirm hinzufügen“** wählen. Ab sofort startet War Era wie eine App inkl. aller Khorneflake-Overlays.
 
 ---
 
 ## Weg B: Sofort ohne Signierung (Lemur Browser / Mises Browser / Edge Canary)
 1. `khorneflake-chrome-vX.Y.Z.zip` von `https://warera.unikhorne.dev/extension` herunterladen.
 2. Im Browser unter **Erweiterungen → Entwicklermodus → `.zip` / entpackten Ordner laden** auswählen.
-3. `https://app.warera.io` öffnen — fertig.
+3. `https://app.warera.io` öffnen, fertig.

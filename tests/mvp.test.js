@@ -930,6 +930,20 @@ test("adaptLiveBattle loest attackerCountryId und defenderCountryId ueber lookup
   assert.equal(adapted.sides.defender.country, "France");
 });
 
+test("popup.html und Docs enthalten keine fest codierten Altversionen v0.2.0/v0.2.1 und keine Em-Dashes", () => {
+  const targets = [
+    path.join(ROOT, "extension", "popup", "popup.html"),
+    path.join(ROOT, "README.md"),
+    path.join(ROOT, "docs", "CHROME-WEB-STORE.md"),
+    path.join(ROOT, "docs", "FIREFOX-ANDROID.md")
+  ];
+  for (const file of targets) {
+    const content = fs.readFileSync(file, "utf8");
+    assert.ok(!/v?0\.2\.[01]\b/.test(content), `Veraltete Versionsnummer in ${file}`);
+    assert.ok(!content.includes("\u2014"), `Em-Dash gefunden in ${file}`);
+  }
+});
+
 test("buildUserscript ruft bootWareraOverlay() auf und erzeugt valides Bundle", () => {
   const { outPath } = buildUserscript();
   const src = fs.readFileSync(outPath, "utf8");

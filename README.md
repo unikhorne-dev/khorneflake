@@ -1,6 +1,6 @@
-# Khorneflake — War Era Overlay Extension
+# Khorneflake: War Era Overlay Extension
 
-Read-only browser extension (Manifest V3 for **Chrome, Opera GX, Edge, Brave & Firefox**) bringing public community analytics from **[warera.unikhorne.dev](https://warera.unikhorne.dev)** directly into **[War Era](https://app.warera.io)** — with zero setup and no API key required.
+Read-only browser extension (Manifest V3 for **Chrome, Opera GX, Edge, Brave & Firefox**) bringing public community analytics from **[warera.unikhorne.dev](https://warera.unikhorne.dev)** directly into **[War Era](https://app.warera.io)**, with zero setup and no API key required.
 
 ## Features
 - **Battle Attack/Defend Hover:** Live DPH, Burst, 24h potential, side bonus (`+35%`/`+20%`), bounty, contract payout and net `BTC/Hit` on hover over the Defend/Attack buttons (auto-refreshes on gear change).
@@ -33,4 +33,4 @@ npm run demo  # Start local interactive demo sandbox
 - **Store upload checklist:** See [docs/CHROME-WEB-STORE.md](docs/CHROME-WEB-STORE.md).
 
 ## License
-MIT — see [LICENSE](LICENSE).
+MIT (see [LICENSE](LICENSE)).
