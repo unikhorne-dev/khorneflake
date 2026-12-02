@@ -115,17 +115,32 @@ export function computeSideBattleProjection(fightCost, battleData, side, bonusPc
   };
 }
 
+export const FRESH_REFRESH_COOLDOWN_MS = 60_000;
+const EQUIP_CODE_RE = /(?:knife|gun|rifle|sniper|tank|jet|helmet|chest|pants|gloves|boots|ammo)/i;
+
 /**
- * Liest eine kompakte Signatur der aktuell im Battle-Panel sichtbaren Ausruestungs-Icons,
- * um Ausruestungs- oder Munitionswechsel live zu erkennen.
+ * Prueft, ob ein erneuter fresh=1-Abruf nach Ablauf der 60-Sekunden-Grenze erlaubt ist.
+ * Exportiert fuer direkte Unit-Tests.
+ */
+export function canTriggerFreshRefresh(lastFreshAt, now = Date.now()) {
+  return !lastFreshAt || now - Number(lastFreshAt) >= FRESH_REFRESH_COOLDOWN_MS;
+}
+
+/**
+ * Liest eine kompakte Signatur nur der eigenen Ausruestungs-/Munitions-Icons im Battle-Panel
+ * (ignoriert Food, Cases, Beute-Drops und fremde Icons).
  */
 export function readBattleEquipmentSignature(doc = document) {
   const panel = doc.querySelector(DOM_SELECTORS.panelScrollContainer) || doc;
   const imgs = [...panel.querySelectorAll('img[src*="/images/itemsv2/"][alt]')];
-  return imgs
-    .slice(0, 12)
-    .map((img) => `${img.getAttribute("alt") || ""}:${img.getAttribute("src") || ""}`)
-    .join("|");
+  const codes = [];
+  for (const img of imgs) {
+    const alt = (img.getAttribute("alt") || "").trim().toLowerCase();
+    if (!EQUIP_CODE_RE.test(alt)) continue;
+    codes.push(alt);
+    if (codes.length >= 8) break;
+  }
+  return codes.sort().join("|");
 }
 
 function formatCacheAge(asOfSec) {
@@ -234,6 +249,7 @@ export class BattleOverlayModule {
     this.activeSide = null;
     this.boundListeners = false;
     this._refreshTimer = null;
+    this._lastFreshAt = 0;
     this._moveRaf = null;
     this._onPointerMove = this._onPointerMove.bind(this);
   }
@@ -302,9 +318,12 @@ export class BattleOverlayModule {
     const sig = readBattleEquipmentSignature(document);
     if (!sig || sig === this.lastEquipSig) return;
     this.lastEquipSig = sig;
+    if (!canTriggerFreshRefresh(this._lastFreshAt)) return;
 
     clearTimeout(this._refreshTimer);
     this._refreshTimer = setTimeout(() => {
+      if (!canTriggerFreshRefresh(this._lastFreshAt)) return;
+      this._lastFreshAt = Date.now();
       this.render(battleId, true);
     }, 650);
   }

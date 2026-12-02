@@ -33,7 +33,9 @@ import { formatMarketSummary } from "../extension/content/modules/market-overlay
 import {
   getBattleGradeClass,
   formatHitProfit,
-  computeSideBattleProjection
+  computeSideBattleProjection,
+  readBattleEquipmentSignature,
+  canTriggerFreshRefresh
 } from "../extension/content/modules/battle-overlay.js";
 import {
   resolveScrapFloor,
@@ -815,6 +817,23 @@ test("Kein Spieler-Vorladen und PRIVACY.md beschreibt Verhalten ohne Em-Dashes",
   assert.ok(privacy.includes("/api/extension/latest"));
   assert.ok(privacy.includes("khorneflake_userscript_settings"));
   assert.ok(!privacy.includes("\u2014"), "PRIVACY.md darf keine Em-Dashes enthalten");
+});
+
+test("readBattleEquipmentSignature filtert nur Gear/Ammo und canTriggerFreshRefresh drosselt auf 60s", () => {
+  const fakeDoc = {
+    querySelector: () => null,
+    querySelectorAll: () => [
+      { getAttribute: (a) => (a === "alt" ? "steak" : "/images/itemsv2/steak.png") },
+      { getAttribute: (a) => (a === "alt" ? "sniper" : "/images/itemsv2/sniper.png") },
+      { getAttribute: (a) => (a === "alt" ? "case2" : "/images/itemsv2/case2.png") },
+      { getAttribute: (a) => (a === "alt" ? "helmet5" : "/images/itemsv2/helmet5.png") },
+      { getAttribute: (a) => (a === "alt" ? "heavyAmmo" : "/images/itemsv2/heavyAmmo.png") }
+    ]
+  };
+  assert.equal(readBattleEquipmentSignature(fakeDoc), "heavyammo|helmet5|sniper");
+  assert.equal(canTriggerFreshRefresh(0, 100_000), true);
+  assert.equal(canTriggerFreshRefresh(100_000, 130_000), false);
+  assert.equal(canTriggerFreshRefresh(100_000, 160_000), true);
 });
 
 test("buildUserscript ruft bootWareraOverlay() auf und erzeugt valides Bundle", () => {
