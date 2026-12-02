@@ -760,7 +760,7 @@ test("computeSideBattleProjection zaehlt Vertrag nur bei eigener MU in BTC/Hit, 
     "b1",
     "https://warera.unikhorne.dev",
     { bounties: [{ battleId: "b1", side: "attacker", perK: 0.2, pool: 50 }] },
-    { auctions: [{ battle: "b1", forCountrySide: "attacker", currentPerK: 0.5, currentWinner: "mu-own" }] }
+    { auctions: [{ battle: "b1", forCountrySide: "attacker", finalPerK: 0.5, finalWinner: "mu-own" }] }
   );
 
   // Fremde oder unbekannte MU: Vertrag fliesst NICHT in profitPerHit ein (0.2 - 1.0 = -0.8)
