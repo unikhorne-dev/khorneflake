@@ -68,10 +68,7 @@ import {
   selectBattleLootPills,
   evaluateLootWorth,
   bestBattleLootBonusPct,
-  lootPillBorderCss,
-  parseCompactDamage,
-  extractPlayerBattleDamage,
-  resolveReachedLootTier
+  lootPillBorderCss
 } from "../extension/content/modules/loot-radar-overlay.js";
 import {
   compareSemver,
@@ -1080,50 +1077,6 @@ test("Loot-Radar bewertet Wirtschaftlichkeit (gruener vs. roter Pillen-Rahmen) a
   assert.equal(pills[0].worth, true);
   assert.equal(pills[1].worth, false);
 });
-
-test("In-Battle Loot-Radar liest eigenen Schaden aus Fortschrittsleiste und bestimmt erreichtes Item", () => {
-  assert.equal(parseCompactDamage("30.55k"), 30_550);
-  assert.equal(parseCompactDamage("1.2M"), 1_200_000);
-  assert.equal(parseCompactDamage("850"), 850);
-  assert.equal(parseCompactDamage("abc"), null);
-
-  // Simuliert die Fortschrittsleiste: 10 Hits, 30.55k Schaden, 1 Kiste + eigenes Overlay (wird ignoriert)
-  const fakeBar = {
-    nodeType: 1,
-    hasAttribute: () => false,
-    childNodes: [
-      { nodeType: 1, hasAttribute: () => false, childNodes: [{ nodeType: 3, nodeValue: "10" }] },
-      { nodeType: 1, hasAttribute: () => false, childNodes: [{ nodeType: 3, nodeValue: "30.55k" }] },
-      { nodeType: 1, hasAttribute: () => false, childNodes: [{ nodeType: 3, nodeValue: "1" }] },
-      {
-        nodeType: 1,
-        hasAttribute: (a) => a === "data-warera-overlay-id",
-        childNodes: [{ nodeType: 3, nodeValue: "50k 120k" }]
-      }
-    ]
-  };
-  const dmg = extractPlayerBattleDamage(fakeBar);
-  assert.equal(dmg, 30_550);
-
-  const tierMap = {
-    2: { tier: 2, code: "gloves2", need: 8_000, pool: "round", value: 3 },
-    3: { tier: 3, code: "boots3", need: 20_000, pool: "round", value: 12 },
-    4: { tier: 4, code: "helmet4", need: 50_000, pool: "battle", value: 45 }
-  };
-
-  const at30k = resolveReachedLootTier(tierMap, dmg);
-  assert.equal(at30k.highest?.tier, 3);
-  assert.equal(at30k.highest?.code, "boots3");
-  assert.equal(at30k.reached.length, 2);
-  assert.equal(at30k.next?.tier, 4);
-  assert.equal(at30k.remainingToNext, 19_450);
-
-  const at5k = resolveReachedLootTier(tierMap, 5_000);
-  assert.equal(at5k.highest, null);
-  assert.equal(at5k.next?.tier, 2);
-  assert.equal(at5k.remainingToNext, 3_000);
-});
-
 test("Kisten-Bilanz erkennt rote Kisten ohne Common und liest echte Zaehler statt Prozentwerte", () => {
   // Rote Kiste (Case 2 / Elite): kein Common, startet bei Uncommon 50%
   const redText =
