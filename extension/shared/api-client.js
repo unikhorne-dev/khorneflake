@@ -276,9 +276,10 @@ export function adaptLiveMarket(boardRaw, casesRaw, baseUrl) {
     const code = String(it.code || "").trim().toLowerCase();
     if (!code) continue;
     const price = Number(it.price ?? 0);
-    // delta_7d ist in trading_desk immer ein Verhaeltnis (z.B. -0.08 fuer -8%, 2.5 fuer +250%)
-    const rawDelta = it.delta_7d ?? it.delta_24h;
-    let avg7d = price;
+    // delta_7d ist in trading_desk immer ein Verhaeltnis (z.B. -0.08 fuer -8%, 2.5 fuer +250%).
+    // Punkt 19: kein Fallback auf delta_24h, sonst wird ein 24h-Wert faelschlich als 7d angezeigt.
+    const rawDelta = it.delta_7d;
+    let avg7d = null;
     if (rawDelta != null && !Number.isNaN(Number(rawDelta))) {
       const d = Number(rawDelta);
       if (1 + d > 0) avg7d = price / (1 + d);

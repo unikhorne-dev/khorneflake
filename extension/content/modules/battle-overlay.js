@@ -469,10 +469,12 @@ export class BattleOverlayModule {
           ? `${proj.contractPer1k.toFixed(2)} /1k (Burst ~${proj.burstContract.toFixed(1)} BTC)`
           : null;
 
+      const isDemo = this.battleData?.source === "demo" || this.fightCost?.source === "demo";
       pop.innerHTML = `
         <div class="we-battle-hud__row" style="justify-content:space-between;">
           <div class="we-battle-hud__row">
             <span class="we-bar__brand">${escapeHtml(sideLabel)} · ${escapeHtml(proj.country)}</span>
+            ${isDemo ? `<span class="we-badge we-badge--demo">DEMO</span>` : ""}
             ${proj.bonusPct > 0 ? `<span class="we-badge we-badge--pos">+${escapeHtml(proj.bonusPct)}% Bonus</span>` : ""}
           </div>
           <span class="we-badge ${proj.positive ? "we-badge--pos" : "we-badge--neg"}">

@@ -38,7 +38,7 @@ import {
   CraftOverlayModule
 } from "../extension/content/modules/craft-overlay.js";
 import { MeDrawerModule } from "../extension/content/modules/me-drawer.js";
-import { formatMarketSummary } from "../extension/content/modules/market-overlay.js";
+import { formatMarketSummary, extractTileCasePrice } from "../extension/content/modules/market-overlay.js";
 import {
   getBattleGradeClass,
   formatHitProfit,
@@ -1130,6 +1130,51 @@ test("WareraApiClient merkt Serverfehler (503) und Workforce 404/429 mindestens 
   assert.equal(craftCalls, 1);
   assert.equal(marketCalls, 2); // 1x board + 1x cases/ev beim ersten Versuch, danach 0
   assert.equal(wfCalls, 1);
+});
+
+test("Punkte 19-23: kein 7d aus delta_24h, kein +0.0 Schrott, Live-Kistenpreis, Saison-Skins und DEMO-Marken", () => {
+  // Punkt 19: nur delta_24h -> avg_7d ist null -> keine 7d-Angabe
+  const mOnly24 = adaptLiveMarket(
+    { items: [{ code: "oil", label: "Oil", price: 1.1, delta_24h: 0.1 }] },
+    { cases: [] },
+    "https://warera.unikhorne.dev"
+  );
+  assert.equal(mOnly24.items.oil.avg_7d, null);
+  assert.equal(formatMarketSummary(mOnly24.items.oil), null);
+
+  // Punkt 20: Schrott 20.04 bei Preis 20 -> kein "+0.0"
+  const tinyScrap = formatScrapBadge({ floor_btc: 20.04, dismantle_yield: 80, rarity: "epic" }, 20);
+  assert.ok(!tinyScrap.compactText.includes("+0.0"), `unerwartetes +0.0: ${tinyScrap.compactText}`);
+  assert.equal(tinyScrap.compactText, "♻ 20.04");
+
+  // Punkt 21: Case-EV gegen Live-Preis der Kachel (32.49 -> -45%, nicht -44% gegen 31.85)
+  const liveTilePrice = extractTileCasePrice({ textContent: "32.49 2" });
+  assert.equal(liveTilePrice, 32.49);
+  const caseSum = formatMarketSummary(
+    { name: "Case 2", kind: "case", current_price: 31.85, avg_7d: 31.85, fair_value_ev: 17.8 },
+    liveTilePrice
+  );
+  assert.equal(caseSum.compactLine2, "-45%");
+
+  // Punkt 22: Saison-Skins (z.B. Rudolph-Sniper) ueber srcHint oder Karten-Seltenheitsfarbe
+  const floors = { epic: { floor_btc: 41.2, dismantle_yield: 162, rarity: "epic" } };
+  assert.equal(resolveScrapFloor("rudolph_skin", floors, "/images/skins/xmas_sniper.png")?.floor_btc, 41.2);
+  assert.equal(resolveScrapFloor("rudolph_skin", floors, "/images/skins/rudolph.png", "epic")?.floor_btc, 41.2);
+
+  // Punkt 23: DEMO-Marke in allen Overlays vorhanden
+  const overlayFiles = [
+    "battle-overlay.js",
+    "market-overlay.js",
+    "scrap-overlay.js",
+    "loot-radar-overlay.js",
+    "auctions-overlay.js",
+    "player-overlay.js",
+    "craft-overlay.js"
+  ];
+  for (const f of overlayFiles) {
+    const src = fs.readFileSync(path.join(ROOT, "extension", "content", "modules", f), "utf8");
+    assert.ok(src.includes('=== "demo"') && src.includes("DEMO"), `DEMO-Marke fehlt in ${f}`);
+  }
 });
 
 test("Kisten-Bilanz erkennt rote Kisten ohne Common und liest echte Zaehler statt Prozentwerte", () => {

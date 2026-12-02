@@ -8,6 +8,8 @@
 import { callBackground } from "../bridge.js";
 import { pruneDisconnected } from "../styles.js";
 import { DOM_SELECTORS, normalizeItemKey } from "../../shared/selectors.js";
+import { tr } from "../../shared/i18n.js";
+import { classifyRarityFromRgb } from "./case-odds-overlay.js";
 
 const SCRAP_BADGE_BASE =
   "display:inline-flex;align-items:center;justify-content:center;width:100%;max-width:100%;box-sizing:border-box;padding:1px 4px;margin-top:2px;border-radius:4px;font-size:9.5px;line-height:1.15;font-weight:700;letter-spacing:-0.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;background:rgba(11,17,32,0.92);border:1px solid rgba(148,163,184,0.35);color:#cbd5e1;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Inter,sans-serif;";
@@ -28,31 +30,63 @@ const WEAPON_TO_RARITY = {
 
 /**
  * Bestimmt den Schrottwert-Eintrag fuer einen Equipment-Code (z.B. "helmet3", "rifle")
- * aus der floors-Map von /api/craft. Exportiert fuer direkte Unit-Tests.
+ * oder einen Saison-Skin (ueber src-Dateiname oder Karten-Seltenheitsfarbe) aus `floors`.
+ * Exportiert fuer direkte Unit-Tests.
  */
-export function resolveScrapFloor(itemCode, floors = {}) {
+export function resolveScrapFloor(itemCode, floors = {}, srcHint = "", fallbackRarity = null) {
+  if (!floors) return null;
+  const candidates = [];
   const code = normalizeItemKey(itemCode);
-  if (!code || !floors) return null;
-  if (floors[code]) return floors[code];
+  if (code) candidates.push(code);
 
-  if (WEAPON_TO_RARITY[code] && floors[WEAPON_TO_RARITY[code]]) {
-    return floors[WEAPON_TO_RARITY[code]];
-  }
+  const srcFile = String(srcHint || "").split("/").pop()?.replace(/\.[a-z0-9]+(?:\?.*)?$/i, "") || "";
+  const normSrc = normalizeItemKey(srcFile);
+  if (normSrc && normSrc !== code) candidates.push(normSrc);
 
-  // Event-/Saison-Skins (z.B. "sniper_xmas", "xmas_sniper", "halloween_helmet5")
-  for (const [weaponKey, rarity] of Object.entries(WEAPON_TO_RARITY)) {
-    if (code.includes(weaponKey) && floors[rarity]) {
-      return floors[rarity];
+  for (const cand of candidates) {
+    if (floors[cand]) return floors[cand];
+    if (WEAPON_TO_RARITY[cand] && floors[WEAPON_TO_RARITY[cand]]) {
+      return floors[WEAPON_TO_RARITY[cand]];
+    }
+    for (const [weaponKey, rarity] of Object.entries(WEAPON_TO_RARITY)) {
+      if (cand.includes(weaponKey) && floors[rarity]) {
+        return floors[rarity];
+      }
+    }
+    const armorMatch = cand.match(/(?:helmet|chest|pants|gloves|boots)(\d)/);
+    if (armorMatch) {
+      const tierIdx = Number(armorMatch[1]) - 1;
+      const rarity = TIER_TO_RARITY[tierIdx];
+      if (rarity && floors[rarity]) return floors[rarity];
     }
   }
 
-  const armorMatch = code.match(/(?:helmet|chest|pants|gloves|boots)(\d)/);
-  if (armorMatch) {
-    const tierIdx = Number(armorMatch[1]) - 1;
-    const rarity = TIER_TO_RARITY[tierIdx];
-    if (rarity && floors[rarity]) return floors[rarity];
+  // Punkt 22: Saison-/Event-Skins (z.B. Rudolph-Sniper, Kuerbis-Helm) ueber Karten-Seltenheit aufloesen
+  if (fallbackRarity && floors[fallbackRarity]) {
+    return floors[fallbackRarity];
   }
 
+  return null;
+}
+
+function detectInventoryTileRarity(card) {
+  if (!card || typeof getComputedStyle !== "function") return null;
+  // Nur auf echten Equipment-Kacheln mit Haltbarkeits-Prozentwert (z.B. "85%", "100%")
+  if (!/\b\d{1,3}%/.test(card.textContent || "")) return null;
+  const nodes = [card, ...card.querySelectorAll("*")];
+  for (const node of nodes) {
+    const cs = getComputedStyle(node);
+    for (const prop of [cs.backgroundColor, cs.borderColor]) {
+      const m = String(prop || "").match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)(?:\s*,\s*([\d.]+))?\s*\)/i);
+      if (!m || (m[4] != null && Number(m[4]) === 0)) continue;
+      const r = Number(m[1]);
+      const g = Number(m[2]);
+      const b = Number(m[3]);
+      if (r < 45 && g < 45 && b < 45) continue;
+      const rarity = classifyRarityFromRgb(r, g, b);
+      if (rarity && rarity !== "common") return rarity;
+    }
+  }
   return null;
 }
 
@@ -83,22 +117,25 @@ export function formatScrapBadge(floorEntry, listedPrice = null, minRoiPct = DEF
     const flip = scrapBtc - listedPrice;
     const roiPct = (flip / listedPrice) * 100;
     const isSnipe = flip > 0 && roiPct >= minRoiPct;
-    const isFlip = flip > 0;
+    // Punkt 20: Kein Gewinnzeichen "+0.0", wenn der gerundete Wert 0 ist
+    const hasPositiveCompact = Number(flip.toFixed(1)) > 0;
+    const hasPositiveBadge = Number(flip.toFixed(2)) > 0;
+    const isFlip = flip > 0 && hasPositiveCompact;
     return {
       isFlip,
       isSnipe,
       roiPct,
       badgeText: isSnipe
         ? `SNIPE +${flip.toFixed(2)} (+${Math.round(roiPct)}%)`
-        : isFlip
-          ? `Scrap +${flip.toFixed(2)} BTC`
-          : `Schrott ${scrapBtc.toFixed(2)} BTC`,
+        : hasPositiveBadge
+          ? `${tr("Schrott", "Scrap")} +${flip.toFixed(2)} BTC`
+          : `${tr("Schrott", "Scrap")} ${scrapBtc.toFixed(2)} BTC`,
       compactText: isSnipe
         ? `SNIPE +${flip.toFixed(1)}`
         : isFlip
           ? `+${flip.toFixed(1)}`
           : `♻ ${compactVal}`,
-      tooltip: `Zerlegewert: ${scrapBtc.toFixed(2)} BTC (${yieldN} Scraps) vs. Preis ${listedPrice.toFixed(2)} BTC (${roiPct >= 0 ? "+" : ""}${roiPct.toFixed(1)}% ROI)`
+      tooltip: `${tr("Zerlegewert", "Scrap value")}: ${scrapBtc.toFixed(2)} BTC (${yieldN} Scraps) vs. ${tr("Preis", "Price")} ${listedPrice.toFixed(2)} BTC (${roiPct >= 0 ? "+" : ""}${roiPct.toFixed(1)}% ROI)`
     };
   }
 
@@ -106,9 +143,9 @@ export function formatScrapBadge(floorEntry, listedPrice = null, minRoiPct = DEF
     isFlip: false,
     isSnipe: false,
     roiPct: null,
-    badgeText: `Schrott ${scrapBtc.toFixed(2)} BTC`,
+    badgeText: `${tr("Schrott", "Scrap")} ${scrapBtc.toFixed(2)} BTC`,
     compactText: `♻ ${compactVal}`,
-    tooltip: `Zerlegewert (${floorEntry.label || floorEntry.rarity}): ${scrapBtc.toFixed(2)} BTC (${yieldN} Scraps)`
+    tooltip: `${tr("Zerlegewert", "Scrap value")} (${floorEntry.label || floorEntry.rarity}): ${scrapBtc.toFixed(2)} BTC (${yieldN} Scraps)`
   };
 }
 
@@ -189,22 +226,29 @@ export class ScrapOverlayModule {
     }
 
     const floors = craftData?.floors || {};
+    const isDemo = craftData?.source === "demo";
     const isMarketPage = /^\/market/i.test(location.pathname);
-    const imgs = document.querySelectorAll('img[src*="/images/itemsv2/"][alt], [data-gear-code]');
+    const imgs = document.querySelectorAll(
+      'img[src*="/images/itemsv2/"][alt], img[src*="/images/skins/"][alt], img[src*="/images/items/"][alt], [data-gear-code]'
+    );
 
     for (let i = 0; i < imgs.length; i += 1) {
       const rawEl = imgs[i];
       if (rawEl.hasAttribute("data-warera-scrap-skip")) continue;
+      if (rawEl.closest?.(DOM_SELECTORS.craftDialog)) continue;
 
       const isImg = rawEl.tagName === "IMG";
       const code = isImg ? rawEl.getAttribute("alt") : rawEl.getAttribute("data-gear-code");
-      const floorEntry = resolveScrapFloor(code, floors);
+      const srcHint = isImg ? rawEl.getAttribute("src") || "" : "";
+      const card = findOfferCardContainer(rawEl, isMarketPage);
+      if (!card || card.hasAttribute("data-warera-scrap-enhanced")) continue;
+
+      const fallbackRarity = !isMarketPage ? detectInventoryTileRarity(card) : null;
+      const floorEntry = resolveScrapFloor(code, floors, srcHint, fallbackRarity);
       if (!floorEntry) {
         rawEl.setAttribute("data-warera-scrap-skip", "1");
         continue;
       }
-
-      if (rawEl.closest?.(DOM_SELECTORS.craftDialog)) continue;
 
       if (isImg && isMarketPage) {
         const w = rawEl.clientWidth || rawEl.width;
@@ -213,9 +257,6 @@ export class ScrapOverlayModule {
           continue;
         }
       }
-
-      const card = findOfferCardContainer(rawEl, isMarketPage);
-      if (!card || card.hasAttribute("data-warera-scrap-enhanced")) continue;
 
       // Eigene Angebote auf dem Markt nicht taggen (wie bei warera-plus)
       if (isMarketPage && isOwnOfferCard(card)) {
@@ -230,8 +271,9 @@ export class ScrapOverlayModule {
       const el = document.createElement("span");
       el.setAttribute("data-warera-overlay-id", `scrap-${normalizeItemKey(code)}`);
       el.style.cssText = badge.isSnipe || badge.isFlip ? SCRAP_BADGE_BASE + SCRAP_BADGE_POS : SCRAP_BADGE_BASE;
-      el.textContent = isMarketPage && badge.isSnipe ? badge.badgeText : badge.compactText;
-      el.title = badge.tooltip;
+      const text = isMarketPage && badge.isSnipe ? badge.badgeText : badge.compactText;
+      el.textContent = isDemo ? `DEMO ${text}` : text;
+      el.title = `${isDemo ? "[DEMO] " : ""}${badge.tooltip}`;
 
       if (isMarketPage && badge.isSnipe) {
         this.highlightedCards.push({

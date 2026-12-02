@@ -243,7 +243,13 @@ export class LootRadarOverlayModule {
       bar.title = tooltip;
       const fontSize = isNarrowCard ? "8.5px" : "9.5px";
       const pad = isNarrowCard ? "1px 3px" : "1px 4px";
-      bar.innerHTML = shownPills
+      const demoPill =
+        lootData?.source === "demo"
+          ? `<span style="display:inline-flex;align-items:center;padding:${pad};border-radius:999px;font-size:${fontSize};font-weight:800;background:rgba(120,53,15,0.88);border:1px solid rgba(245,158,11,0.6);color:#fde68a;white-space:nowrap;flex-shrink:0;">DEMO</span>`
+          : "";
+      bar.innerHTML =
+        demoPill +
+        shownPills
         .map(
           (p) => `
           <span style="display:inline-flex;align-items:center;gap:2px;padding:${pad};border-radius:999px;font-size:${fontSize};font-weight:700;background:${p.meta.bg};${lootPillBorderCss(p)}color:${p.meta.color};white-space:nowrap;flex-shrink:0;">

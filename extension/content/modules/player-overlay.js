@@ -154,9 +154,11 @@ export class PlayerOverlayModule {
         return;
       }
 
+      const isDemo = res?.source === "demo" || p.source === "demo";
       card.innerHTML = `
         <div class="we-hover-card__top">
           <span class="we-hover-card__name">${escapeHtml(p.name)}</span>
+          ${isDemo ? `<span class="we-badge we-badge--demo">DEMO</span>` : ""}
           <span class="we-badge we-badge--${escapeHtml(p.build || "hybrid")}">${escapeHtml((p.build || "hybrid").toUpperCase())}</span>
         </div>
         <div class="we-hover-card__grid">

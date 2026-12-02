@@ -257,12 +257,17 @@ export class AuctionsOverlayModule {
       const negCss = "background:rgba(239,68,68,0.2);color:#fca5a5;border:1px solid rgba(239,68,68,0.45);";
       const pillBase = "display:inline-flex;align-items:center;border-radius:999px;padding:1px 6px;font-size:10.5px;font-weight:700;white-space:nowrap;";
 
+      const isDemo = fightCost?.source === "demo" || contractsData?.source === "demo";
+      const demoPill = isDemo
+        ? `<span style="${pillBase}background:rgba(120,53,15,0.88);color:#fde68a;border:1px solid rgba(245,158,11,0.6);">DEMO</span>`
+        : "";
       const bar = document.createElement("div");
       bar.setAttribute("data-warera-overlay-id", "auction-profit");
       bar.style.cssText =
-        "position:absolute;top:7px;right:42px;z-index:5;pointer-events:auto;display:inline-flex;flex-wrap:wrap;max-width:calc(100% - 50px);align-items:center;gap:5px;padding:2px 6px;border-radius:7px;background:rgba(11,17,32,0.92);border:1px solid rgba(245,158,11,0.42);font-size:10.5px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Inter,sans-serif;";
+        "position:absolute;bottom:6px;right:8px;z-index:5;pointer-events:auto;display:inline-flex;flex-wrap:wrap;max-width:calc(100% - 16px);align-items:center;gap:5px;padding:2px 6px;border-radius:7px;background:rgba(11,17,32,0.92);border:1px solid rgba(245,158,11,0.42);font-size:10.5px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Inter,sans-serif;";
       bar.title = tooltip;
       bar.innerHTML = `
+        ${demoPill}
         <span style="${pillBase}${res.positive ? posCss : negCss}">${signHit}${res.netPerHit.toFixed(2)}/Hit</span>
         <span style="${pillBase}${res.burstNet >= 0 ? posCss : negCss}">Burst ${signBurst}${res.burstNet.toFixed(1)}</span>
         <span style="font-size:10px;color:#94a3b8;white-space:nowrap;">+${Math.round(totalBonusPct)}% · BE ${Math.round(displayBePer1M)}</span>

@@ -9,6 +9,7 @@
 import { callBackground } from "../bridge.js";
 import { createShadowHost, escapeHtml, pruneDisconnected } from "../styles.js";
 import { DOM_SELECTORS, normalizeItemKey } from "../../shared/selectors.js";
+import { tr } from "../../shared/i18n.js";
 
 const RARITIES = ["mythic", "legendary", "epic", "rare", "uncommon", "common"];
 
@@ -209,17 +210,19 @@ export class CraftOverlayModule {
 
     const bar = this.dialogSummaryBar;
     if (!bar) return;
+    const isDemo = craftData?.source === "demo";
     bar.innerHTML = `
       <span class="we-bar__brand">${escapeHtml(sel.title)}</span>
+      ${isDemo ? `<span class="we-badge we-badge--demo">DEMO</span>` : ""}
       ${
         summary
-          ? `<span class="we-badge ${summary.positive ? "we-badge--pos" : "we-badge--neg"}">Marge ${escapeHtml(summary.marginText)}</span>
+          ? `<span class="we-badge ${summary.positive ? "we-badge--pos" : "we-badge--neg"}">${escapeHtml(tr("Marge", "Margin"))} ${escapeHtml(summary.marginText)}</span>
              <span class="we-craft-chip__meta">${escapeHtml(summary.costVsPrice)}</span>`
           : ""
       }
       ${
         sel.floorEntry?.floor_btc != null
-          ? `<span class="we-badge we-badge--warn">Schrott ${Number(sel.floorEntry.floor_btc).toFixed(1)} BTC</span>`
+          ? `<span class="we-badge we-badge--warn">${escapeHtml(tr("Schrott", "Scrap"))} ${Number(sel.floorEntry.floor_btc).toFixed(1)} BTC</span>`
           : ""
       }
     `;
