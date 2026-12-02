@@ -257,10 +257,6 @@ class WareraOverlayController {
 
     this._updateDebugBadge(route);
 
-    if (m.hoverCards) {
-      this.playerOverlay.preloadVisiblePlayers();
-    }
-
     if (route.type === "profile" && m.playerOverlay) {
       await this._safeRun("profile", () => this.playerOverlay.renderProfileBar(route.key));
     } else if (route.type === "inventory") {

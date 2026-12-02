@@ -253,7 +253,6 @@ export function adaptLiveFightCost(raw, userId) {
       income_per_hit: passHits > 0 ? passIncome / passHits : 0,
       profit_total: passProfit,
       cost_total: passCost,
-      cost_per_1k: Number(winPass.cost_per_1k ?? (passDamage > 0 ? (passCost / passDamage) * 1000 : 0)),
       btc: winPass.btc || {}
     },
     day: {

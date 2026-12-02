@@ -804,6 +804,19 @@ test("adaptLiveBattle erkennt Fehler-Payloads mit HTTP 200 bei /api/bounties und
   assert.equal(okBattle.auctions_loaded, true);
 });
 
+test("Kein Spieler-Vorladen und PRIVACY.md beschreibt Verhalten ohne Em-Dashes", () => {
+  const playerSrc = fs.readFileSync(path.join(ROOT, "extension", "content", "modules", "player-overlay.js"), "utf8");
+  const mainSrc = fs.readFileSync(path.join(ROOT, "extension", "content", "main.js"), "utf8");
+  assert.ok(!playerSrc.includes("preloadVisiblePlayers"));
+  assert.ok(!mainSrc.includes("preloadVisiblePlayers"));
+
+  const privacy = fs.readFileSync(path.join(ROOT, "PRIVACY.md"), "utf8");
+  assert.ok(privacy.includes("X-Warera-Ext"));
+  assert.ok(privacy.includes("/api/extension/latest"));
+  assert.ok(privacy.includes("khorneflake_userscript_settings"));
+  assert.ok(!privacy.includes("\u2014"), "PRIVACY.md darf keine Em-Dashes enthalten");
+});
+
 test("buildUserscript ruft bootWareraOverlay() auf und erzeugt valides Bundle", () => {
   const { outPath } = buildUserscript();
   const src = fs.readFileSync(outPath, "utf8");

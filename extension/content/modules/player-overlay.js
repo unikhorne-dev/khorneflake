@@ -111,23 +111,6 @@ export class PlayerOverlayModule {
     }
   }
 
-  async preloadVisiblePlayers() {
-    const links = document.querySelectorAll(DOM_SELECTORS.playerLinks);
-    const keys = [];
-    for (const el of links) {
-      const k = extractPlayerKeyFromElement(el);
-      if (k) keys.push(k);
-      if (keys.length >= 30) break;
-    }
-    if (keys.length > 0) {
-      try {
-        await callBackground({ type: "GET_PLAYERS_BATCH", keys });
-      } catch {
-        // silent preload
-      }
-    }
-  }
-
   _onPointerOver(ev) {
     if (ev.pointerType === "touch") return;
     const target = ev.target?.closest?.(DOM_SELECTORS.playerLinks);
