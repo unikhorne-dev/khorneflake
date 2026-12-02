@@ -1,6 +1,6 @@
-// Modul 11: Loot-Radar in der Kampf-Uebersicht (/battles)
-// Zeigt direkt an jeder aktiven Schlacht-Karte die guenstigsten Loot-Einstiege je Seltenheit
-// (z.B. Lila 30k, Blau 10k, Gruen 6k) aus GET /api/loot (0 Spiel-Requests, 100% read-only).
+// Modul 11: Loot-Radar in der Kampf-Uebersicht (/battles) und direkt in der Schlacht (/battle/<id>)
+// Zeigt die guenstigsten Loot-Einstiege je Seltenheit (Gruen bis Mythic) aus GET /api/loot
+// sowie in der Schlacht das aktuell erreichte Loot-Item anhand des eigenen Schadens.
 
 import { callBackground } from "../bridge.js";
 import { escapeHtml, formatNumber, pruneDisconnected } from "../styles.js";
@@ -14,6 +14,124 @@ export const LOOT_TIERS = {
   3: { label: "Rare", color: "#60a5fa", bg: "rgba(59,130,246,0.22)", border: "rgba(59,130,246,0.5)", cheapMax: 15_000 },
   2: { label: "Uncommon", color: "#4ade80", bg: "rgba(34,197,94,0.2)", border: "rgba(34,197,94,0.5)", cheapMax: 8_000 }
 };
+
+/**
+ * Parst kompakte Schadenszahlen wie "30.55k", "1.2M", "850" oder "12,4k".
+ */
+export function parseCompactDamage(raw) {
+  const s = String(raw || "").trim().replace(/\s+/g, "");
+  const m = s.match(/^(\d+(?:[.,]\d+)?)([kKmMbB])?$/);
+  if (!m) return null;
+  const num = Number(m[1].replace(",", "."));
+  if (!Number.isFinite(num) || num < 0) return null;
+  const unit = (m[2] || "").toLowerCase();
+  if (unit === "k") return num * 1_000;
+  if (unit === "m") return num * 1_000_000;
+  if (unit === "b") return num * 1_000_000_000;
+  return num;
+}
+
+/**
+ * Liest den eigenen Schlacht-Schaden aus der Fortschrittsleiste unter dem Angriff/Verteidigen-Button.
+ * Die Leiste zeigt typischerweise: [Hits] [Schaden, z.B. 30.55k] [Kisten].
+ */
+export function extractPlayerBattleDamage(barEl) {
+  if (!barEl) return null;
+  const tokens = [];
+  const walk = (node) => {
+    if (!node) return;
+    if (node.nodeType === 1) {
+      if (node.hasAttribute?.("data-warera-overlay-id")) return;
+      for (const child of node.childNodes || []) walk(child);
+    } else if (node.nodeType === 3) {
+      const parts = String(node.nodeValue || "").trim().split(/\s+/);
+      for (const part of parts) {
+        if (part) tokens.push(part);
+      }
+    }
+  };
+  walk(barEl);
+
+  const nums = [];
+  for (const tok of tokens) {
+    const val = parseCompactDamage(tok);
+    if (val !== null) nums.push(val);
+  }
+  if (nums.length >= 2) return nums[1];
+  if (nums.length === 1) return nums[0];
+  return null;
+}
+
+/**
+ * Bestimmt anhand des eigenen Schadens, welche Loot-Stufe aktuell erreicht ist und was als naechstes fehlt.
+ */
+export function resolveReachedLootTier(tierMap, playerDamage) {
+  if (!tierMap || typeof tierMap !== "object") {
+    return { reached: [], highest: null, next: null, remainingToNext: 0 };
+  }
+  const entries = Object.values(tierMap)
+    .filter((it) => it && LOOT_TIERS[it.tier] && Number(it.need) > 0)
+    .map((it) => ({ ...it, meta: LOOT_TIERS[it.tier] }));
+
+  if (playerDamage == null || !Number.isFinite(Number(playerDamage)) || Number(playerDamage) < 0) {
+    const next = entries.slice().sort((a, b) => a.need - b.need)[0] || null;
+    return { reached: [], highest: null, next, remainingToNext: next ? next.need : 0 };
+  }
+
+  const dmg = Number(playerDamage);
+  const reached = entries
+    .filter((it) => dmg >= Number(it.need))
+    .sort((a, b) => b.tier - a.tier || a.need - b.need);
+  const highest = reached[0] || null;
+  const unreached = entries
+    .filter((it) => dmg < Number(it.need))
+    .sort((a, b) => a.need - b.need || b.tier - a.tier);
+  const next = unreached[0] || null;
+  const remainingToNext = next ? Math.max(0, Number(next.need) - dmg) : 0;
+
+  return { reached, highest, next, remainingToNext };
+}
+
+/**
+ * Findet in /battle/<id> die kompakte Fortschrittsleiste direkt unter den Angriff/Verteidigen-Buttons.
+ */
+function findBattleProgressBar(doc = document) {
+  if (!doc?.querySelectorAll) return null;
+  const buttons = [...doc.querySelectorAll("button")];
+  const fightBtns = buttons.filter((b) => {
+    const t = (b.textContent || "").trim();
+    return /\b(verteidigen|defend|angreifen|angriff|attack|widersetzen|resist)\b/i.test(t);
+  });
+  if (fightBtns.length === 0) return null;
+
+  const btnBottom = Math.max(...fightBtns.map((b) => b.getBoundingClientRect().bottom));
+  const btnLeft = Math.min(...fightBtns.map((b) => b.getBoundingClientRect().left));
+  const btnRight = Math.max(...fightBtns.map((b) => b.getBoundingClientRect().right));
+
+  let best = null;
+  let bestScore = Infinity;
+  const candidates = [...doc.querySelectorAll("div, section")];
+  for (const el of candidates) {
+    if (el.closest?.("[data-warera-overlay-id]")) continue;
+    if (fightBtns.some((b) => el.contains(b) || b.contains(el))) continue;
+    const r = el.getBoundingClientRect();
+    if (r.width < 180 || r.height < 20 || r.height > 72) continue;
+    const dy = r.top - btnBottom;
+    if (dy < -4 || dy > 95) continue;
+    if (r.right < btnLeft + 60 || r.left > btnRight - 60) continue;
+
+    const dmg = extractPlayerBattleDamage(el);
+    if (dmg === null) continue;
+    // Bevorzuge den breiten Zeilen-Container direkt unter den Buttons (nahe btnBottom, volle Breite)
+    const widthDelta = Math.abs(r.width - (btnRight - btnLeft));
+    const score = Math.max(0, dy) * 3 + widthDelta * 0.25 + r.height * 0.2;
+    if (score < bestScore) {
+      bestScore = score;
+      best = el;
+    }
+  }
+  return best;
+}
 
 /**
  * Vergleicht den Marktwert eines Loot-Items mit den persoenlichen Kampfkosten fuer `it.need` Schaden.
@@ -113,9 +231,25 @@ export class LootRadarOverlayModule {
     this._cachedFightCost = null;
     this._cachedContracts = null;
     this._cachedAt = 0;
+    this._battleBarEl = null;
+    this._battleStripEl = null;
+    this._battleId = null;
+    this._lastBattleDmg = undefined;
+    this._battlePollTimer = null;
   }
 
   clear() {
+    if (this._battlePollTimer) {
+      clearInterval(this._battlePollTimer);
+      this._battlePollTimer = null;
+    }
+    if (this._battleStripEl) {
+      this._battleStripEl.remove();
+      this._battleStripEl = null;
+    }
+    this._battleBarEl = null;
+    this._battleId = null;
+    this._lastBattleDmg = undefined;
     for (const h of this.mountedHosts) h.remove();
     this.mountedHosts = [];
     this._cachedLoot = null;
@@ -127,31 +261,158 @@ export class LootRadarOverlayModule {
       .forEach((el) => el.removeAttribute("data-warera-loot-enhanced"));
   }
 
+  async _ensureLootData() {
+    if (this._cachedLoot && Date.now() - this._cachedAt <= 60_000) {
+      return this._cachedLoot;
+    }
+    try {
+      const detectedId = detectCurrentPlayerFromDom(document)?.id || "";
+      const [freshLoot, freshCost, freshContracts] = await Promise.all([
+        callBackground({ type: "GET_LOOT_RADAR" }),
+        callBackground({ type: "GET_FIGHT_COST", detectedId }).catch(() => null),
+        callBackground({ type: "GET_PLAYER_CONTRACTS", detectedId }).catch(() => null)
+      ]);
+      this._cachedLoot = freshLoot;
+      this._cachedFightCost = freshCost && !freshCost.error ? freshCost : null;
+      this._cachedContracts = freshContracts && !freshContracts.error ? freshContracts : null;
+      this._cachedAt = Date.now();
+      return freshLoot;
+    } catch (err) {
+      console.warn("[Khorneflake] Loot-Radar Fehler:", err);
+      return null;
+    }
+  }
+
+  _buildTooltip(tierMap, bonusPct, playerDamage = null) {
+    return Object.values(tierMap)
+      .sort((a, b) => b.tier - a.tier)
+      .map((it) => {
+        const meta = LOOT_TIERS[it.tier];
+        const poolLabel = it.pool === "round" ? tr("Runde", "Round", "جولة") : tr("Schlacht", "Battle", "معركة");
+        const reached = playerDamage != null && playerDamage >= Number(it.need);
+        const reachPrefix = reached ? "[✓] " : "";
+        const missingStr =
+          playerDamage != null && !reached
+            ? ` (${tr("noch", "need", "متبقي")} +${formatNumber(Math.max(0, Number(it.need) - playerDamage))})`
+            : "";
+        const w = evaluateLootWorth(it, this._cachedFightCost, bonusPct);
+        if (w.known) {
+          const mark = w.worth ? "✓ " : "✕ ";
+          const netSign = w.net >= 0 ? "+" : "";
+          const worthStr = ` (${tr("Wert", "val", "القيمة")} ~${w.itemValue.toFixed(1)} vs. ${tr("Kosten", "cost", "التكلفة")} ~${w.damageCost.toFixed(1)} BTC, ${netSign}${w.net.toFixed(1)} BTC)`;
+          return `${reachPrefix}${mark}${meta?.label || it.tier} ${it.code} (${poolLabel}): ${formatNumber(it.need)} DMG${missingStr}${worthStr}`;
+        }
+        const val = Number(it.value ?? it.price ?? 0);
+        const priceStr = val > 0 ? ` (~${val.toFixed(1)} BTC)` : "";
+        return `${reachPrefix}${meta?.label || it.tier} ${it.code} (${poolLabel}): ${formatNumber(it.need)} DMG${missingStr}${priceStr}`;
+      })
+      .join(" | ");
+  }
+
+  /**
+   * Rendert den Loot-Radar direkt in der aktiven Schlacht (/battle/<id>)
+   * in der Fortschrittsleiste unter dem Angriff/Verteidigen-Button inkl. aktuell erreichtem Item.
+   */
+  async renderInBattle(battleId) {
+    if (!battleId) return;
+    const lootData = await this._ensureLootData();
+    const tierMap = lootData?.byBattle?.[battleId];
+    if (!tierMap) {
+      if (this._battleStripEl) {
+        this._battleStripEl.remove();
+        this._battleStripEl = null;
+      }
+      return;
+    }
+
+    const barEl = findBattleProgressBar(document);
+    if (!barEl) return;
+
+    this._battleId = battleId;
+    this._battleBarEl = barEl;
+    const playerDamage = extractPlayerBattleDamage(barEl);
+
+    if (
+      this._battleStripEl &&
+      this._battleStripEl.isConnected &&
+      this._lastBattleDmg === playerDamage
+    ) {
+      return;
+    }
+    this._lastBattleDmg = playerDamage;
+
+    const bonusPct = bestBattleLootBonusPct(this._cachedContracts?.rows, battleId);
+    const pills = selectBattleLootPills(tierMap, 5, this._cachedFightCost, bonusPct)
+      .sort((a, b) => b.tier - a.tier);
+    if (pills.length === 0) return;
+
+    const progress = resolveReachedLootTier(tierMap, playerDamage);
+    const tooltip = this._buildTooltip(tierMap, bonusPct, playerDamage);
+
+    if (!this._battleStripEl || !this._battleStripEl.isConnected) {
+      const strip = document.createElement("div");
+      strip.setAttribute("data-warera-overlay-id", `loot-battle-${battleId}`);
+      strip.style.cssText =
+        "margin-left:auto;display:inline-flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:4px;max-width:100%;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Inter,sans-serif;";
+      if (getComputedStyle(barEl).display === "block") {
+        barEl.style.display = "flex";
+        barEl.style.alignItems = "center";
+        barEl.style.flexWrap = "wrap";
+        barEl.style.gap = "6px";
+      }
+      barEl.appendChild(strip);
+      this._battleStripEl = strip;
+      this.mountedHosts.push(strip);
+    }
+
+    let statusHtml = "";
+    if (progress.highest) {
+      const hm = progress.highest.meta;
+      const itemLabel = progress.highest.code ? `${hm.label} · ${progress.highest.code}` : hm.label;
+      statusHtml = `<span style="display:inline-flex;align-items:center;gap:3px;padding:1.5px 6px;border-radius:999px;font-size:10px;font-weight:800;background:${hm.bg};border:1px solid ${hm.color};color:${hm.color};white-space:nowrap;">✓ ${escapeHtml(itemLabel)}</span>`;
+    } else if (playerDamage != null && playerDamage > 0 && progress.next) {
+      const nm = progress.next.meta;
+      statusHtml = `<span style="display:inline-flex;align-items:center;gap:3px;padding:1.5px 6px;border-radius:999px;font-size:10px;font-weight:700;background:rgba(15,23,42,0.85);border:1px solid rgba(148,163,184,0.35);color:#cbd5e1;white-space:nowrap;">${escapeHtml(tr("Nächstes", "Next", "التالي"))}: <span style="color:${nm.color};">${escapeHtml(nm.label)}</span> +${escapeHtml(formatNumber(progress.remainingToNext))}</span>`;
+    }
+
+    const pillsHtml = pills
+      .map((p) => {
+        const isReached = playerDamage != null && playerDamage >= Number(p.need);
+        const dot = isReached
+          ? `<span style="font-size:9px;line-height:1;color:${p.meta.color};">✓</span>`
+          : `<span style="width:4.5px;height:4.5px;border-radius:50%;background:${p.meta.color};display:inline-block;"></span>`;
+        const extraGlow = isReached ? "filter:brightness(1.18);" : "opacity:0.9;";
+        return `
+          <span style="display:inline-flex;align-items:center;gap:2.5px;padding:1.5px 5px;border-radius:999px;font-size:10px;font-weight:700;background:${p.meta.bg};${lootPillBorderCss(p)}color:${p.meta.color};white-space:nowrap;flex-shrink:0;${extraGlow}">
+            ${dot}
+            ${escapeHtml(formatNumber(p.need))}
+          </span>
+        `;
+      })
+      .join("");
+
+    this._battleStripEl.title = tooltip;
+    this._battleStripEl.innerHTML = `${statusHtml}${pillsHtml}`;
+
+    if (!this._battlePollTimer) {
+      this._battlePollTimer = setInterval(() => {
+        if (document.hidden || !this._battleId || !this._battleBarEl?.isConnected) return;
+        const dmgNow = extractPlayerBattleDamage(this._battleBarEl);
+        if (dmgNow !== this._lastBattleDmg) {
+          this.renderInBattle(this._battleId);
+        }
+      }, 2_000);
+    }
+  }
+
   async render() {
     pruneDisconnected(this.mountedHosts);
 
     const links = [...document.querySelectorAll('a[href^="/battle/"]')];
     if (links.length === 0) return;
 
-    let lootData = this._cachedLoot;
-    if (!lootData || Date.now() - this._cachedAt > 60_000) {
-      try {
-        const detectedId = detectCurrentPlayerFromDom(document)?.id || "";
-        const [freshLoot, freshCost, freshContracts] = await Promise.all([
-          callBackground({ type: "GET_LOOT_RADAR" }),
-          callBackground({ type: "GET_FIGHT_COST", detectedId }).catch(() => null),
-          callBackground({ type: "GET_PLAYER_CONTRACTS", detectedId }).catch(() => null)
-        ]);
-        lootData = freshLoot;
-        this._cachedLoot = freshLoot;
-        this._cachedFightCost = freshCost && !freshCost.error ? freshCost : null;
-        this._cachedContracts = freshContracts && !freshContracts.error ? freshContracts : null;
-        this._cachedAt = Date.now();
-      } catch (err) {
-        console.warn("[Khorneflake] Loot-Radar Fehler:", err);
-        return;
-      }
-    }
+    const lootData = await this._ensureLootData();
+    if (!lootData) return;
 
     const byBattle = lootData?.byBattle || {};
 
