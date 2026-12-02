@@ -59,6 +59,7 @@ import {
 import { safeHttpsUrl } from "../extension/content/styles.js";
 import { resolveLang, setActiveLang, tr } from "../extension/shared/i18n.js";
 import { buildPackages } from "../scripts/build-packages.mjs";
+import { buildUserscript } from "../scripts/build-userscript.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "..");
@@ -725,6 +726,13 @@ test("CraftOverlayModule arbeitet mit geschlossenem Shadow Root (shadowRoot === 
   } finally {
     globalThis.document = origDoc;
   }
+});
+
+test("buildUserscript ruft bootWareraOverlay() auf und erzeugt valides Bundle", () => {
+  const { outPath } = buildUserscript();
+  const src = fs.readFileSync(outPath, "utf8");
+  assert.ok(src.includes("==UserScript=="));
+  assert.ok(/bootWareraOverlay\(\);/.test(src), "Userscript muss bootWareraOverlay() aufrufen");
 });
 
 test("buildPackages erzeugt valide Chrome- und Firefox-Pakete in dist/", () => {

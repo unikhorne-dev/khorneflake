@@ -63,7 +63,7 @@ export function buildUserscript() {
   });
 
   const header = `// ==UserScript==
-// @name         Khorneflake — War Era Overlay
+// @name         Khorneflake - War Era Overlay
 // @namespace    https://warera.unikhorne.dev/
 // @version      ${version}
 // @description  Read-only in-game overlays for War Era (Battle HUD, Loot Radar, Mercenary Auctions, Craft Margins, Scrap Snipe, Case Luck & /me Drawer) powered by warera.unikhorne.dev.
@@ -87,7 +87,8 @@ export function buildUserscript() {
 
 `;
 
-  const output = header + chunks.join("\n") + "\n})();\n";
+  const footer = `\n  bootWareraOverlay();\n})();\n`;
+  const output = header + chunks.join("\n") + footer;
   fs.mkdirSync(DIST, { recursive: true });
   const outPath = path.join(DIST, "khorneflake.user.js");
   fs.writeFileSync(outPath, output, "utf8");
