@@ -35,7 +35,7 @@ export const ROLE_PRESETS = {
     }
   },
   trader: {
-    label: "Haendler / Economy",
+    label: "Händler / Economy",
     modules: {
       meDrawer: true,
       playerOverlay: false,

@@ -455,7 +455,7 @@ export class BattleOverlayModule {
       side === "defender" ? tr("VERTEIDIGEN", "DEFEND") : tr("ANGREIFEN", "ATTACK");
 
     if (!proj) {
-      pop.innerHTML = `<div style="color:#94a3b8;font-size:12px;">${escapeHtml(tr(`Lade Schadenspotenzial fuer ${sideLabel}...`, `Loading damage projection for ${sideLabel}...`))}</div>`;
+      pop.innerHTML = `<div style="color:#94a3b8;font-size:12px;">${escapeHtml(tr(`Lade Schadenspotenzial für ${sideLabel}...`, `Loading damage projection for ${sideLabel}...`, `جاري تحميل توقعات الضرر لـ ${sideLabel}...`))}</div>`;
     } else {
       const sign = proj.positive ? "+" : "";
       const bountyText =

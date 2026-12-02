@@ -36,7 +36,7 @@ export function formatMarketSummary(item) {
       badgeText: `EV ${ev.toFixed(1)} (${sign}${evDiffPct.toFixed(1)}%)`,
       compactLine1: `EV ${evShort}`,
       compactLine2: `${sign}${Math.round(evDiffPct)}%`,
-      metaText: isGoodDeal ? "Unter Fair Value" : "Ueber Fair Value"
+      metaText: isGoodDeal ? "Unter Fair Value" : "Über Fair Value"
     };
   }
 

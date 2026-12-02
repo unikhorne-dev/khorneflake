@@ -6,6 +6,14 @@ import { fileURLToPath } from "node:url";
 
 import { ROLE_PRESETS } from "../extension/shared/config.js";
 import {
+  resolveLang,
+  resolveApiLang,
+  isRtlLang,
+  nextCycleLang,
+  setActiveLang,
+  tr
+} from "../extension/shared/i18n.js";
+import {
   matchRoute,
   extractPlayerKeyFromElement,
   detectCurrentPlayerFromDom,
@@ -60,7 +68,6 @@ import {
   fetchLatestExtensionInfo
 } from "../extension/shared/update-checker.js";
 import { safeHttpsUrl } from "../extension/content/styles.js";
-import { resolveLang, setActiveLang, tr } from "../extension/shared/i18n.js";
 import { buildPackages } from "../scripts/build-packages.mjs";
 import { buildUserscript } from "../scripts/build-userscript.mjs";
 import { verifyPackageParity } from "../scripts/verify-packages.mjs";
@@ -867,6 +874,40 @@ test("packageZips schreibt ausschliesslich POSIX-Schraegstriche (/) ohne Backsla
       assert.ok(!n.includes("\\"), `Backslash im ZIP-Pfad gefunden: ${n}`);
     }
   }
+});
+
+test("i18n unterstuetzt DE/EN/AR inkl. RTL, echte Umlaute im Popup und lang-Parameter bei /api/me", async () => {
+  assert.equal(resolveLang("auto", "de-DE"), "de");
+  assert.equal(resolveLang("auto", "ar-EG"), "ar");
+  assert.equal(resolveLang("auto", "fr-FR"), "en");
+  assert.equal(isRtlLang("ar"), true);
+  assert.equal(isRtlLang("de"), false);
+  assert.equal(nextCycleLang("de"), "en");
+  assert.equal(nextCycleLang("en"), "ar");
+  assert.equal(nextCycleLang("ar"), "de");
+  assert.equal(resolveApiLang("ar"), "en");
+  assert.equal(resolveApiLang("de"), "de");
+
+  setActiveLang("ar");
+  assert.equal(tr("Schließen", "Close", "إغلاق"), "إغلاق");
+  setActiveLang("de");
+  assert.equal(tr("Schließen", "Close", "إغلاق"), "Schließen");
+
+  const popupHtml = fs.readFileSync(path.join(ROOT, "extension", "popup", "popup.html"), "utf8");
+  assert.ok(popupHtml.includes('<option value="ar">العربية</option>'));
+  assert.ok(!/\b(verfuegbar|fuer|Vorfuehrung|Haendler|Kampf-Uebersicht)\b/.test(popupHtml));
+
+  const seenUrls = [];
+  const client = new WareraApiClient({
+    fetchImpl: async (url) => {
+      seenUrls.push(url);
+      return { ok: true, json: async () => ({ ok: true, signals: { name: "TestPlayer" }, now: [] }) };
+    }
+  });
+  await client.getMe("TestPlayer", { dataMode: "live", language: "en" });
+  await client.getMe("TestPlayer", { dataMode: "live", language: "de" });
+  assert.ok(seenUrls[0].includes("lang=en"), `erwartete lang=en, bekam ${seenUrls[0]}`);
+  assert.ok(seenUrls[1].includes("lang=de"), `erwartete lang=de, bekam ${seenUrls[1]}`);
 });
 
 test("buildUserscript ruft bootWareraOverlay() auf und erzeugt valides Bundle", () => {

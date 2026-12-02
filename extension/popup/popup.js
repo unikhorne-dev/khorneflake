@@ -1,43 +1,45 @@
 // Popup-Steuerung: Rollen-Presets, Modul-Toggles, Debug-Modus und Cache-Reset.
 
 import { ROLE_PRESETS } from "../shared/config.js";
-import { setActiveLang, tr } from "../shared/i18n.js";
+import { isRtlLang, setActiveLang, tr } from "../shared/i18n.js";
 
-const POPUP_STRINGS = {
-  langLabel: ["Sprache / Language", "Language / Sprache"],
-  langAuto: ["Auto (Systemsprache)", "Auto (System language)"],
-  playerLabel: ["Eigener Spielername (Fallback fuer /me)", "Player name (fallback for /me)"],
-  modeLabel: ["Datenmodus", "Data mode"],
-  modeHybrid: ["Hybrid (Live + Demo-Fallback)", "Hybrid (Live + Demo fallback)"],
-  modeDemo: ["Demo-Daten (Vorfuehrung)", "Demo data (preview)"],
-  modeLive: ["Nur Live-API", "Live API only"],
-  presetsTitle: ["Rollen-Presets", "Role presets"],
-  presetAll: ["Alle", "All"],
-  presetSoldier: ["Soldat", "Soldier"],
-  presetTrader: ["Haendler", "Trader"],
-  presetPolitician: ["Politik", "Politics"],
-  modulesTitle: ["Overlay-Module", "Overlay modules"],
-  modMe: ["/me Slide-Over-Drawer (Alt+W)", "/me Slide-over drawer (Alt+W)"],
-  modPlayer: ["Spielerprofil-Leiste", "Player profile bar"],
-  modHover: ["Spieler-Hover-Cards", "Player hover cards"],
-  modCraft: ["Craft-Margen Inline", "Craft margins inline"],
-  modMarket: ["Markt & Case-Valuation", "Market & Case valuation"],
-  modScrap: ["Schrottwert in BTC (Gear)", "Scrap floor in BTC (Gear)"],
-  modWorkforce: ["Workforce-Umverteilung", "Workforce redistribution"],
-  modMuster: ["MU-Muster Header", "MU Muster header"],
-  modBattle: ["Battle: Payout, DMG & +/- pro Hit", "Battle: Payout, DMG & +/- per hit"],
-  modLoot: ["Loot-Radar in Kampf-Uebersicht", "Loot Radar in Battles list"],
-  debugLabel: ["Debug-Pill (Route & Modus anzeigen)", "Debug pill (show route & mode)"],
-  saveBtn: ["Speichern", "Save"],
-  clearBtn: ["Cache leeren", "Clear cache"]
+export const POPUP_STRINGS = {
+  langLabel: ["Sprache / Language", "Language / Sprache", "اللغة / Language"],
+  langAuto: ["Auto (Systemsprache)", "Auto (System language)", "تلقائي (لغة النظام)"],
+  playerLabel: ["Eigener Spielername (Fallback für /me)", "Player name (fallback for /me)", "اسم اللاعب (احتياطي لـ /me)"],
+  modeLabel: ["Datenmodus", "Data mode", "وضع البيانات"],
+  modeDemo: ["Demo-Daten (Vorführung)", "Demo data (preview)", "بيانات تجريبية (معاينة)"],
+  modeLive: ["Live-API", "Live API", "واجهة البيانات المباشرة"],
+  presetsTitle: ["Rollen-Presets", "Role presets", "إعدادات الأدوار"],
+  presetAll: ["Alle", "All", "الكل"],
+  presetSoldier: ["Soldat", "Soldier", "جندي"],
+  presetTrader: ["Händler", "Trader", "تاجر"],
+  presetPolitician: ["Politik", "Politics", "سياسة"],
+  modulesTitle: ["Overlay-Module", "Overlay modules", "وحدات التراكب"],
+  modMe: ["/me Slide-Over-Drawer (Alt+W)", "/me Slide-over drawer (Alt+W)", "لوحة /me الجانبية (Alt+W)"],
+  modPlayer: ["Spielerprofil-Leiste", "Player profile bar", "شريط ملف اللاعب"],
+  modHover: ["Spieler-Hover-Cards", "Player hover cards", "بطاقات التمرير للاعب"],
+  modCraft: ["Craft-Margen Inline", "Craft margins inline", "هوامش التصنيع"],
+  modMarket: ["Markt & Case-Valuation", "Market & Case valuation", "السوق وتقييم الصناديق"],
+  modScrap: ["Schrottwert in BTC (Gear)", "Scrap floor in BTC (Gear)", "قيمة الخردة بـ BTC (المعدات)"],
+  modWorkforce: ["Workforce-Umverteilung", "Workforce redistribution", "إعادة توزيع القوى العاملة"],
+  modMuster: ["MU-Muster Header", "MU Muster header", "رأس حشد الوحدة العسكرية"],
+  modBattle: ["Battle: Payout, DMG & +/- pro Hit", "Battle: Payout, DMG & +/- per hit", "المعركة: العائد والضرر و +/- لكل ضربة"],
+  modLoot: ["Loot-Radar in Kampf-Übersicht", "Loot Radar in Battles list", "رادار الغنائم في قائمة المعارك"],
+  debugLabel: ["Debug-Pill (Route & Modus anzeigen)", "Debug pill (show route & mode)", "شارة التصحيح (عرض المسار والوضع)"],
+  saveBtn: ["Speichern", "Save", "حفظ"],
+  clearBtn: ["Cache leeren", "Clear cache", "مسح الذاكرة المؤقتة"]
 };
 
 function applyPopupLanguage(langSetting) {
   const lang = setActiveLang(langSetting);
   document.documentElement.lang = lang;
+  document.documentElement.dir = isRtlLang(lang) ? "rtl" : "ltr";
   document.querySelectorAll("[data-i18n]").forEach((el) => {
-    const pair = POPUP_STRINGS[el.getAttribute("data-i18n")];
-    if (pair) el.textContent = lang === "de" ? pair[0] : pair[1];
+    const entry = POPUP_STRINGS[el.getAttribute("data-i18n")];
+    if (entry) {
+      el.textContent = lang === "de" ? entry[0] : lang === "ar" ? entry[2] || entry[1] : entry[1];
+    }
   });
 }
 
@@ -98,20 +100,26 @@ async function init() {
         const link = document.getElementById("updateLink");
         if (title) {
           title.textContent = tr(
-            `Update v${upd.latestVersion} verfuegbar`,
-            `Update v${upd.latestVersion} available`
+            `Update v${upd.latestVersion} verfügbar`,
+            `Update v${upd.latestVersion} available`,
+            `التحديث v${upd.latestVersion} متاح`
           );
         }
         if (notes) {
           notes.textContent =
-            upd.notes || tr("Neue Version auf warera.unikhorne.dev bereit.", "New release ready on warera.unikhorne.dev.");
+            upd.notes ||
+            tr(
+              "Neue Version auf warera.unikhorne.dev bereit.",
+              "New release ready on warera.unikhorne.dev.",
+              "إصدار جديد متاح على warera.unikhorne.dev."
+            );
         }
         if (link && upd.downloadUrl) link.href = upd.downloadUrl;
         if (banner) banner.hidden = false;
       })
       .catch(() => {});
   } catch (err) {
-    setStatus(`${tr("Ladefehler", "Load error")}: ${err.message}`, true);
+    setStatus(`${tr("Ladefehler", "Load error", "خطأ في التحميل")}: ${err.message}`, true);
   }
 }
 
@@ -125,7 +133,13 @@ document.querySelectorAll("[data-preset]").forEach((btn) => {
     const preset = ROLE_PRESETS[presetKey];
     if (!preset) return;
     applyModulesToUi(preset.modules);
-    setStatus(`Preset "${preset.label}" ausgewaehlt (noch speichern).`);
+    setStatus(
+      tr(
+        `Preset "${preset.label}" ausgewählt (noch speichern).`,
+        `Preset "${preset.label}" selected (click Save).`,
+        `تم اختيار "${preset.label}" (اضغط حفظ).`
+      )
+    );
   });
 });
 
@@ -144,19 +158,21 @@ document.getElementById("saveBtn")?.addEventListener("click", async () => {
   try {
     await send({ type: "SAVE_SETTINGS", payload });
     applyPopupLanguage(payload.language);
-    setStatus(tr("Einstellungen gespeichert.", "Settings saved."));
+    setStatus(tr("Einstellungen gespeichert.", "Settings saved.", "تم حفظ الإعدادات."));
   } catch (err) {
-    setStatus(`${tr("Fehler", "Error")}: ${err.message}`, true);
+    setStatus(`${tr("Fehler", "Error", "خطأ")}: ${err.message}`, true);
   }
 });
 
 document.getElementById("clearCacheBtn")?.addEventListener("click", async () => {
   try {
     await send({ type: "CLEAR_CACHE" });
-    setStatus(tr("Cache geleert.", "Cache cleared."));
+    setStatus(tr("Cache geleert.", "Cache cleared.", "تم مسح الذاكرة المؤقتة."));
   } catch (err) {
-    setStatus(`${tr("Fehler", "Error")}: ${err.message}`, true);
+    setStatus(`${tr("Fehler", "Error", "خطأ")}: ${err.message}`, true);
   }
 });
 
-init();
+if (typeof document !== "undefined" && document.getElementById("saveBtn")) {
+  init();
+}

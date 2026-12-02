@@ -164,8 +164,8 @@ export function getMockMe(playerKey = "Unikhorne", displayName = null) {
       unit: { id: base.unit_id, name: base.unit_name }
     },
     alerts: [
-      { type: "skill_points", label: "3 offene Skillpunkte verfuegbar", severity: "warn" },
-      { type: "election", label: "Kongresswahl in DE laeuft noch 6h", severity: "info" },
+      { type: "skill_points", label: "3 offene Skillpunkte verfügbar", severity: "warn" },
+      { type: "election", label: "Kongresswahl in DE läuft noch 6h", severity: "info" },
       {
         type: "muster",
         label: `${unitData.unit.name}: ${unitData.readiness.awake}/${unitData.unit.members_total} wach (${Math.round(unitData.damage.burst / 1000)}k Burst)`,

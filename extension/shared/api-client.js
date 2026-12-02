@@ -12,6 +12,7 @@
 
 import { API_BASE_URL, CACHE_TTL_MS, EXT_VERSION } from "./config.js";
 import { TtlCache } from "./cache.js";
+import { resolveApiLang } from "./i18n.js";
 import {
   getMockBattle,
   getMockCraft,
@@ -62,12 +63,12 @@ export function adaptLiveMe(raw, baseUrl, fallbackName = null) {
   if (Number(sig.points_free || 0) > 0) {
     alerts.push({
       type: "skill_points",
-      label: `${sig.points_free} offene Skillpunkte verfuegbar`,
+      label: `${sig.points_free} offene Skillpunkte verfügbar`,
       severity: "warn"
     });
   }
   for (const card of raw?.now || []) {
-    const label = [card.label_text, card.why_text].filter(Boolean).join(" — ");
+    const label = [card.label_text, card.why_text].filter(Boolean).join(": ");
     if (label) {
       alerts.push({
         type: card.key || "now",
@@ -562,7 +563,7 @@ export class WareraApiClient {
 
   async _fetchJson(url, options = {}) {
     if (!this.fetchImpl) {
-      throw new Error("fetch ist nicht verfuegbar");
+      throw new Error("fetch ist nicht verfügbar");
     }
     const headers = {
       Accept: "application/json",
@@ -577,7 +578,7 @@ export class WareraApiClient {
       } catch {
         // ignore non-JSON error body
       }
-      const err = new Error(body?.error || `HTTP ${res.status} fuer ${url}`);
+      const err = new Error(body?.error || `HTTP ${res.status} für ${url}`);
       err.status = res.status;
       err.body = body;
       throw err;
@@ -593,7 +594,8 @@ export class WareraApiClient {
       throw new Error("Kein Spieler erkannt");
     }
     const effectiveKey = key || "demo";
-    const cacheKey = `me:${mode}:${effectiveKey.toLowerCase()}`;
+    const apiLang = resolveApiLang(settings?.language);
+    const cacheKey = `me:${mode}:${apiLang}:${effectiveKey.toLowerCase()}`;
 
     const cached = this.cache.get(cacheKey);
     if (cached.hit && !cached.stale) return cached.value;
@@ -605,7 +607,7 @@ export class WareraApiClient {
     }
 
     const raw = await this._fetchJson(
-      `${baseUrl}/api/me?name=${encodeURIComponent(effectiveKey)}&lang=de`
+      `${baseUrl}/api/me?name=${encodeURIComponent(effectiveKey)}&lang=${apiLang}`
     );
     if (raw?.ok === false) {
       throw new Error(raw.error || "Spieler nicht in /api/me gefunden");
@@ -823,7 +825,7 @@ export class WareraApiClient {
     }
 
     if (!HEX_ID_RE.test(uid)) {
-      throw new Error("24-Hex Spieler-ID fuer /api/war/fight-cost benoetigt");
+      throw new Error("24-Hex Spieler-ID für /api/war/fight-cost benötigt");
     }
 
     const freshParam = forceRefresh ? "&fresh=1" : "";
@@ -831,7 +833,7 @@ export class WareraApiClient {
       `${baseUrl}/api/war/fight-cost?id=${encodeURIComponent(uid)}${freshParam}`
     );
     if (raw?.ready === false) {
-      throw new Error(raw.error || raw.reason || "Fight-Cost nicht verfuegbar");
+      throw new Error(raw.error || raw.reason || "Fight-Cost nicht verfügbar");
     }
     const adapted = adaptLiveFightCost(raw, uid);
     this.cache.set(cacheKey, adapted, CACHE_TTL_MS.fightCost);
