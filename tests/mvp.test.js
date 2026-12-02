@@ -76,6 +76,7 @@ import {
   bestBattleLootBonusPct,
   lootPillBorderCss,
   buildLootFetchMessages,
+  formatLootNeed,
   formatLootPayoutHint,
   extractPlayerBattleDamage,
   resolveReachedPoolTier,
@@ -1458,4 +1459,45 @@ test("Workforce Punkte 7-9: /economy Link, alle 8 inkl. negativer/0-Wechsel, Tag
     url: "https://warera.unikhorne.dev/economy"
   });
   assert.ok(htmlEmpty.includes("bereits optimal"));
+});
+
+test("Loot-Radar wertet cut_tier je Pool und je Schlacht aus und markiert abgeschnittene Stufen mit ≤", () => {
+  const adapted = adaptLiveLootRadar({
+    as_of: 1_700_000_000,
+    stale: false,
+    battles: {
+      "b-cut": {
+        pools: {
+          round: { damage: 12_000_000, cut_tier: null },
+          battle: { damage: 229_000_000, cut_tier: 4 }
+        }
+      }
+    },
+    items: [
+      { battle: "b-cut", pool: "battle", tier: 6, code: "jet", slot: "weapon", need: 2_820_000, value: 400 },
+      { battle: "b-cut", pool: "battle", tier: 5, code: "tank", slot: "weapon", need: 1_470_000, value: 180 },
+      { battle: "b-cut", pool: "battle", tier: 4, code: "sniper", slot: "weapon", need: 980_800, value: 70 },
+      { battle: "b-cut", pool: "round", tier: 4, code: "helmet4", slot: "helmet", need: 600_000, value: 55 },
+      { battle: "b-cut", pool: "battle", tier: 3, code: "rifle", slot: "weapon", need: 950_000, value: 20 }
+    ]
+  });
+
+  // Ueber cut_tier (Mythic 6, Legendary 5): exakte Untergrenze
+  assert.equal(adapted.byBattle["b-cut"][6].cut, false);
+  assert.equal(adapted.byBattle["b-cut"][5].cut, false);
+  assert.equal(adapted.byBattleByPool["b-cut"].battle[6].cut, false);
+  assert.equal(adapted.byBattleByPool["b-cut"].battle[5].cut, false);
+
+  // Auf cut_tier (Epic 4): battle-Pool abgeschnitten, round-Pool vollstaendig, Gesamt-Minimum potentiell abgeschnitten
+  assert.equal(adapted.byBattleByPool["b-cut"].battle[4].cut, true);
+  assert.equal(adapted.byBattleByPool["b-cut"].round[4].cut, false);
+  assert.equal(adapted.byBattle["b-cut"][4].cut, true);
+
+  // Unter cut_tier (Rare 3): ebenfalls abgeschnitten
+  assert.equal(adapted.byBattleByPool["b-cut"].battle[3].cut, true);
+  assert.equal(adapted.byBattle["b-cut"][3].cut, true);
+
+  // Anzeigeformatierung mit <= nur bei cut === true
+  assert.equal(formatLootNeed({ need: 980_800, cut: true }), "≤ 980.8k");
+  assert.equal(formatLootNeed({ need: 980_800, cut: false }), "980.8k");
 });

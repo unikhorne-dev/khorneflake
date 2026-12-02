@@ -236,6 +236,11 @@ export function buildLootFetchMessages(userId) {
   return msgs;
 }
 
+export function formatLootNeed(entry) {
+  const formatted = formatNumber(entry?.need);
+  return entry?.cut ? `≤ ${formatted}` : formatted;
+}
+
 export function formatLootPayoutHint(endsAt, nowMs = Date.now()) {
   if (endsAt == null) return "";
   const ts = typeof endsAt === "number" ? (endsAt < 1e12 ? endsAt * 1000 : endsAt) : Date.parse(String(endsAt));
@@ -366,7 +371,7 @@ export class LootRadarOverlayModule {
 
     // Punkt B5: Signatur enthaelt as_of, stale und alle Pillen-Werte -> frische Daten rendern immer neu
     const sig = `${lootData.as_of || ""}|${Boolean(lootData.stale)}|${lootData.source || ""}|${pills
-      .map((p) => `${p.pool}:${p.tier}:${p.need}:${p.worth}`)
+      .map((p) => `${p.pool}:${p.tier}:${p.need}:${p.worth}:${Boolean(p.cut)}`)
       .join(",")}`;
     if (this._battleStripEl?.isConnected && this._lastBattleSig === sig) return;
     this._lastBattleSig = sig;
@@ -404,10 +409,13 @@ export class LootRadarOverlayModule {
         const poolLabel = p.pool === "round" ? tr("Runde", "Round", "جولة") : tr("Schlacht", "Battle", "معركة");
         const pHint = formatLootPayoutHint(p.ends_at);
         const pStr = pHint ? `, ${pHint}` : "";
+        const cutStr = p.cut
+          ? ` (${tr("Obergrenze, Rangliste läuft weiter", "upper bound, ranking continues below", "حد أقصى، الترتيب يستمر أدناه")})`
+          : "";
         const worthStr = p.known
           ? ` (${tr("Wert", "val", "القيمة")} ~${p.itemValue.toFixed(1)} vs. ${tr("Gesamtkosten", "total cost", "التكلفة الإجمالية")} ~${p.damageCost.toFixed(1)} BTC)`
           : "";
-        return `${p.meta.label} ${p.code} (${poolLabel}${pStr}): ${formatNumber(p.need)} DMG${worthStr}`;
+        return `${p.meta.label} ${p.code} (${poolLabel}${pStr}): ${formatLootNeed(p)} DMG${cutStr}${worthStr}`;
       })
       .join(" | ");
 
@@ -428,7 +436,7 @@ export class LootRadarOverlayModule {
         return `
           <span style="display:inline-flex;align-items:center;gap:2.5px;padding:1.5px 5px;border-radius:999px;font-size:10px;font-weight:700;background:${p.meta.bg};${lootPillBorderCss(p)}color:${p.meta.color};white-space:nowrap;flex-shrink:0;">
             <span style="font-size:8.5px;opacity:0.85;">${escapeHtml(poolTag)}</span>
-            ${escapeHtml(formatNumber(p.need))}
+            ${escapeHtml(formatLootNeed(p))}
           </span>
         `;
       })
@@ -487,17 +495,20 @@ export class LootRadarOverlayModule {
           const poolLabel = it.pool === "round" ? tr("Runde", "Round", "جولة") : tr("Schlacht", "Battle", "معركة");
           const payoutHint = formatLootPayoutHint(it.ends_at);
           const payoutStr = payoutHint ? `, ${payoutHint}` : "";
+          const cutStr = it.cut
+            ? ` (${tr("Obergrenze, Rangliste läuft weiter", "upper bound, ranking continues below", "حد أقصى، الترتيب يستمر أدناه")})`
+            : "";
           const staleStr = lootData?.stale ? ` [${tr("Cache", "stale", "مؤقت")}]` : "";
           const w = evaluateLootWorth(it, this._cachedFightCost, bonusPct);
           if (w.known) {
             const mark = w.worth ? "✓ " : "✕ ";
             const netSign = w.net >= 0 ? "+" : "";
             const worthStr = ` (${tr("Wert", "val", "القيمة")} ~${w.itemValue.toFixed(1)} vs. ${tr("Kosten", "cost", "التكلفة")} ~${w.damageCost.toFixed(1)} BTC, ${netSign}${w.net.toFixed(1)} BTC)`;
-            return `${mark}${meta?.label || it.tier} ${it.code} (${poolLabel}${payoutStr}): ${formatNumber(it.need)} DMG${worthStr}${staleStr}`;
+            return `${mark}${meta?.label || it.tier} ${it.code} (${poolLabel}${payoutStr}): ${formatLootNeed(it)} DMG${cutStr}${worthStr}${staleStr}`;
           }
           const val = Number(it.value ?? it.price ?? 0);
           const priceStr = val > 0 ? ` (~${val.toFixed(1)} BTC)` : "";
-          return `${meta?.label || it.tier} ${it.code} (${poolLabel}${payoutStr}): ${formatNumber(it.need)} DMG${priceStr}${staleStr}`;
+          return `${meta?.label || it.tier} ${it.code} (${poolLabel}${payoutStr}): ${formatLootNeed(it)} DMG${cutStr}${priceStr}${staleStr}`;
         })
         .join(" | ");
 
@@ -525,7 +536,7 @@ export class LootRadarOverlayModule {
           (p) => `
           <span style="display:inline-flex;align-items:center;gap:2px;padding:${pad};border-radius:999px;font-size:${fontSize};font-weight:700;background:${p.meta.bg};${lootPillBorderCss(p)}color:${p.meta.color};white-space:nowrap;flex-shrink:0;">
             <span style="width:4.5px;height:4.5px;border-radius:50%;background:${p.meta.color};display:inline-block;"></span>
-            ${escapeHtml(formatNumber(p.need))}
+            ${escapeHtml(formatLootNeed(p))}
           </span>
         `
         )

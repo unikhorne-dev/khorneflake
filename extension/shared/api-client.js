@@ -532,6 +532,20 @@ export function adaptLiveLootRadar(raw) {
   const byBattleByPool = {};
   const battlesMeta = raw?.battles && typeof raw.battles === "object" ? raw.battles : {};
 
+  // Pro Schlacht und Pool die Grenzstufe `cut_tier` auslesen: ab dieser Stufe und darunter
+  // koennen jenseits von MAX_PAGES noch guenstigere Items in der Rangliste liegen.
+  const poolCutTier = (bid, pool) => {
+    const rawCut = battlesMeta[bid]?.pools?.[pool]?.cut_tier;
+    if (rawCut == null || !Number.isFinite(Number(rawCut))) return null;
+    return Number(rawCut);
+  };
+  const battleMaxCutTier = (bid) => {
+    const r = poolCutTier(bid, "round");
+    const b = poolCutTier(bid, "battle");
+    if (r == null && b == null) return null;
+    return Math.max(r ?? -1, b ?? -1);
+  };
+
   for (const it of raw?.items || []) {
     const bid = String(it?.battle || "");
     const tier = Number(it?.tier || 0);
@@ -548,6 +562,9 @@ export function adaptLiveLootRadar(raw) {
       (pool === "round" ? (it.round_ends_at ?? bMeta?.round_end_at) : bMeta?.battle_end_at) ??
       null;
 
+    const pCut = poolCutTier(bid, pool);
+    const bCut = battleMaxCutTier(bid);
+
     const entry = {
       battle: bid,
       tier,
@@ -558,13 +575,17 @@ export function adaptLiveLootRadar(raw) {
       need,
       price: val,
       value: val,
-      ends_at: endsAt
+      ends_at: endsAt,
+      cut: pCut != null && tier <= pCut
     };
 
     if (!byBattle[bid]) byBattle[bid] = {};
     const existing = byBattle[bid][tier];
     if (!existing || need < existing.need) {
-      byBattle[bid][tier] = entry;
+      byBattle[bid][tier] = {
+        ...entry,
+        cut: bCut != null && tier <= bCut
+      };
     }
 
     if (!byBattleByPool[bid]) byBattleByPool[bid] = { round: {}, battle: {} };
