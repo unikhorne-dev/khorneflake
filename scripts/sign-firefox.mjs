@@ -52,14 +52,21 @@ function main() {
   const addonId = manifest.browser_specific_settings?.gecko?.id || "khorneflake@unikhorne.dev";
 
   fs.mkdirSync(SIGNED_DIR, { recursive: true });
-  const npxBin = process.platform === "win32" ? "npx.cmd" : "npx";
+  const webExtBin = path.join(
+    ROOT,
+    "node_modules",
+    ".bin",
+    process.platform === "win32" ? "web-ext.cmd" : "web-ext"
+  );
+  if (!fs.existsSync(webExtBin)) {
+    console.error("Lokales web-ext fehlt. Bitte zuerst `npm ci` ausfuehren.");
+    process.exit(1);
+  }
 
   console.log(`Signiere ${addonId} v${version} (channel=unlisted)...`);
   execFileSync(
-    npxBin,
+    webExtBin,
     [
-      "--yes",
-      "web-ext",
       "sign",
       "--channel=unlisted",
       `--source-dir=${firefoxDir}`,

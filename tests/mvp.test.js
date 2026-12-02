@@ -836,6 +836,16 @@ test("readBattleEquipmentSignature filtert nur Gear/Ammo und canTriggerFreshRefr
   assert.equal(canTriggerFreshRefresh(100_000, 160_000), true);
 });
 
+test("web-ext ist fest gepinnt (devDependency + Lockfile) und sign-firefox.mjs nutzt kein npx --yes", () => {
+  const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));
+  assert.ok(pkg.devDependencies?.["web-ext"]);
+  assert.match(pkg.devDependencies["web-ext"], /^\d+\.\d+\.\d+$/);
+  assert.ok(fs.existsSync(path.join(ROOT, "package-lock.json")));
+  const signSrc = fs.readFileSync(path.join(ROOT, "scripts", "sign-firefox.mjs"), "utf8");
+  assert.ok(!signSrc.includes("npx"));
+  assert.ok(signSrc.includes("node_modules"));
+});
+
 test("buildUserscript ruft bootWareraOverlay() auf und erzeugt valides Bundle", () => {
   const { outPath } = buildUserscript();
   const src = fs.readFileSync(outPath, "utf8");

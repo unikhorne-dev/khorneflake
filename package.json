@@ -11,5 +11,8 @@
     "verify:packages": "node scripts/verify-packages.mjs",
     "sign:firefox": "node scripts/sign-firefox.mjs",
     "test": "node --test tests/*.test.js"
+  },
+  "devDependencies": {
+    "web-ext": "8.3.0"
   }
 }
