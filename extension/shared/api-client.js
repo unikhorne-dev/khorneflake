@@ -1089,4 +1089,43 @@ export class WareraApiClient {
       return adapted;
     });
   }
+
+  async getLootRadarBattleDeep(battleId, settings) {
+    const mode = this._resolveMode(settings);
+    const baseUrl = (settings?.apiBaseUrl || API_BASE_URL).replace(/\/$/, "");
+    const bid = String(battleId || "").trim();
+    if (!bid) {
+      throw new Error("Fehlende battleId für Deep-Scan");
+    }
+    const cacheKey = `loot-deep:${mode}:${bid}`;
+
+    const cached = this.cache.get(cacheKey);
+    if (cached.hit && !cached.stale) return cached.value;
+
+    if (mode === "demo") {
+      return {
+        updated_at: new Date().toISOString(),
+        source: "demo",
+        deep: true,
+        cached: false,
+        byBattle: {},
+        byBattleByPool: {}
+      };
+    }
+
+    return this._withErrorCache(cacheKey, async () => {
+      const raw = await this._fetchJson(`${baseUrl}/api/loot/battle/${encodeURIComponent(bid)}`);
+      if (raw?.ok === false) {
+        throw new Error(raw.error || "Deep-Scan nicht verfügbar");
+      }
+      const adapted = {
+        ...adaptLiveLootRadar(raw),
+        deep: true,
+        cached: Boolean(raw?.cached),
+        max_pages: Number(raw?.max_pages || 25)
+      };
+      this.cache.set(cacheKey, adapted, 120_000);
+      return adapted;
+    });
+  }
 }

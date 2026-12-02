@@ -100,6 +100,8 @@ export async function callBackground(message) {
       return localClient.getPlayerContracts(message.userId, settings);
     case "GET_LOOT_RADAR":
       return localClient.getLootRadar(settings);
+    case "GET_LOOT_RADAR_DEEP":
+      return localClient.getLootRadarBattleDeep(message.battleId, settings);
     case "GET_UPDATE_STATUS": {
       if (!isUserscriptMode()) return { updateAvailable: false };
       if (!cachedUserscriptUpdate || Date.now() - cachedUserscriptUpdate.checkedAt > 6 * 60 * 60 * 1000) {

@@ -77,6 +77,7 @@ import {
   lootPillBorderCss,
   buildLootFetchMessages,
   formatLootNeed,
+  mergeDeepLootBattle,
   formatLootPayoutHint,
   extractPlayerBattleDamage,
   resolveReachedPoolTier,
@@ -1500,4 +1501,69 @@ test("Loot-Radar wertet cut_tier je Pool und je Schlacht aus und markiert abgesc
   // Anzeigeformatierung mit <= nur bei cut === true
   assert.equal(formatLootNeed({ need: 980_800, cut: true }), "≤ 980.8k");
   assert.equal(formatLootNeed({ need: 980_800, cut: false }), "980.8k");
+});
+
+test("Loot-Radar On-Demand Deep-Scan ruft /api/loot/battle/<id> auf, cached 120s und merged nur diese Schlacht", async () => {
+  let calls = 0;
+  const bid = "6900000000000000000000aa";
+  const otherBid = "6900000000000000000000bb";
+  const client = new WareraApiClient({
+    fetchImpl: async (url) => {
+      calls += 1;
+      assert.ok(url.endsWith(`/api/loot/battle/${bid}`), `unerwartete URL: ${url}`);
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          ok: true,
+          battle_id: bid,
+          as_of: 1_700_000_120,
+          stale: false,
+          deep: true,
+          cached: false,
+          max_pages: 25,
+          battles: {
+            [bid]: {
+              pools: {
+                round: { cut_tier: null, ranks_read: 40 },
+                battle: { cut_tier: null, ranks_read: 160 }
+              }
+            }
+          },
+          items: [
+            { battle: bid, pool: "battle", tier: 4, code: "sniper", slot: "weapon", need: 285_111, value: 65 }
+          ]
+        })
+      };
+    }
+  });
+
+  const live = { dataMode: "live", apiBaseUrl: "https://warera.unikhorne.dev" };
+  const deep1 = await client.getLootRadarBattleDeep(bid, live);
+  const deep2 = await client.getLootRadarBattleDeep(bid, live);
+  assert.equal(calls, 1);
+  assert.equal(deep1.deep, true);
+  assert.equal(deep2.byBattle[bid][4].need, 285_111);
+  assert.equal(deep2.byBattle[bid][4].cut, false);
+
+  const base = {
+    byBattle: {
+      [bid]: { 4: { battle: bid, tier: 4, need: 980_800, cut: true } },
+      [otherBid]: { 4: { battle: otherBid, tier: 4, need: 500_000, cut: true } }
+    },
+    byBattleByPool: {
+      [bid]: { round: {}, battle: { 4: { battle: bid, tier: 4, need: 980_800, cut: true } } },
+      [otherBid]: { round: {}, battle: { 4: { battle: otherBid, tier: 4, need: 500_000, cut: true } } }
+    }
+  };
+  const merged = mergeDeepLootBattle(base, bid, deep1);
+  assert.equal(merged.byBattle[bid][4].need, 285_111);
+  assert.equal(merged.byBattle[bid][4].cut, false);
+  assert.equal(merged.byBattle[otherBid][4].need, 500_000);
+  assert.equal(merged.byBattle[otherBid][4].cut, true);
+
+  const bgSrc = fs.readFileSync(path.join(ROOT, "extension", "background.js"), "utf8");
+  const bridgeSrc = fs.readFileSync(path.join(ROOT, "extension", "content", "bridge.js"), "utf8");
+  assert.ok(bgSrc.includes("GET_LOOT_RADAR_DEEP"));
+  assert.ok(bridgeSrc.includes("GET_LOOT_RADAR_DEEP"));
 });

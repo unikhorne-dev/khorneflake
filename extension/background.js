@@ -187,6 +187,11 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         return { ok: true, data };
       }
 
+      case "GET_LOOT_RADAR_DEEP": {
+        const data = await api.getLootRadarBattleDeep(message.battleId, settings);
+        return { ok: true, data };
+      }
+
       case "GET_UPDATE_STATUS": {
         const data = await getUpdateStatus(settings, Boolean(message.force));
         return { ok: true, data };

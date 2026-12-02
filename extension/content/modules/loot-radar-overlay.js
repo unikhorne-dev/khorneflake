@@ -241,6 +241,28 @@ export function formatLootNeed(entry) {
   return entry?.cut ? `≤ ${formatted}` : formatted;
 }
 
+/**
+ * Uebernimmt das Ergebnis eines gezielten On-Demand Deep-Scans fuer genau eine Schlacht
+ * in den bestehenden Loot-Radar-Snapshot, ohne andere Schlachten zu veraendern.
+ */
+export function mergeDeepLootBattle(baseLoot, battleId, deepLoot) {
+  if (!baseLoot || !battleId || !deepLoot) return baseLoot;
+  const bid = String(battleId);
+  const nextByBattle = { ...(baseLoot.byBattle || {}) };
+  if (deepLoot.byBattle && deepLoot.byBattle[bid]) {
+    nextByBattle[bid] = deepLoot.byBattle[bid];
+  }
+  const nextByPool = { ...(baseLoot.byBattleByPool || {}) };
+  if (deepLoot.byBattleByPool && deepLoot.byBattleByPool[bid]) {
+    nextByPool[bid] = deepLoot.byBattleByPool[bid];
+  }
+  return {
+    ...baseLoot,
+    byBattle: nextByBattle,
+    byBattleByPool: nextByPool
+  };
+}
+
 export function formatLootPayoutHint(endsAt, nowMs = Date.now()) {
   if (endsAt == null) return "";
   const ts = typeof endsAt === "number" ? (endsAt < 1e12 ? endsAt * 1000 : endsAt) : Date.parse(String(endsAt));
@@ -270,6 +292,10 @@ export class LootRadarOverlayModule {
     this._battleStripEl = null;
     this._battleId = null;
     this._lastBattleSig = "";
+    /** @type {Map<string, { data: any, ts: number }>} */
+    this._deepByBattle = new Map();
+    /** @type {Set<string>} */
+    this._deepInFlight = new Set();
   }
 
   clear() {
@@ -287,6 +313,8 @@ export class LootRadarOverlayModule {
     this._savedBarStyle = null;
     this._battleId = null;
     this._lastBattleSig = "";
+    this._deepByBattle.clear();
+    this._deepInFlight.clear();
     for (const h of this.mountedHosts) h.remove();
     this.mountedHosts = [];
     this._cachedLoot = null;
@@ -310,14 +338,52 @@ export class LootRadarOverlayModule {
         costMsg ? callBackground(costMsg).catch(() => null) : Promise.resolve(null),
         contractsMsg ? callBackground(contractsMsg).catch(() => null) : Promise.resolve(null)
       ]);
-      this._cachedLoot = freshLoot;
+      let mergedLoot = freshLoot;
+      const now = Date.now();
+      for (const [bid, entry] of this._deepByBattle.entries()) {
+        if (now - entry.ts <= 120_000) {
+          mergedLoot = mergeDeepLootBattle(mergedLoot, bid, entry.data);
+        } else {
+          this._deepByBattle.delete(bid);
+        }
+      }
+      this._cachedLoot = mergedLoot;
       this._cachedFightCost = freshCost && !freshCost.error ? freshCost : null;
       this._cachedContracts = freshContracts && !freshContracts.error ? freshContracts : null;
-      this._cachedAt = Date.now();
-      return freshLoot;
+      this._cachedAt = now;
+      return mergedLoot;
     } catch (err) {
       console.warn("[Khorneflake] Loot-Radar Fehler:", err);
       return null;
+    }
+  }
+
+  async _triggerDeepScan(battleId, btn, onDone) {
+    const bid = String(battleId || "").trim();
+    if (!bid || this._deepInFlight.has(bid)) return;
+    this._deepInFlight.add(bid);
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = "…";
+    }
+    try {
+      const deepData = await callBackground({ type: "GET_LOOT_RADAR_DEEP", battleId: bid });
+      if (deepData) {
+        this._deepByBattle.set(bid, { data: deepData, ts: Date.now() });
+        if (this._cachedLoot) {
+          this._cachedLoot = mergeDeepLootBattle(this._cachedLoot, bid, deepData);
+        }
+      }
+      if (typeof onDone === "function") onDone();
+    } catch (err) {
+      console.warn("[Khorneflake] Loot Deep-Scan Fehler:", err);
+      if (btn && btn.isConnected) {
+        btn.disabled = false;
+        btn.textContent = "!";
+        btn.title = err?.message || tr("Deep-Scan fehlgeschlagen", "Deep scan failed", "فشل الفحص الأعمق");
+      }
+    } finally {
+      this._deepInFlight.delete(bid);
     }
   }
 
@@ -442,8 +508,29 @@ export class LootRadarOverlayModule {
       })
       .join("");
 
+    const hasCut = lootData?.source !== "demo" && pills.some((p) => p.cut);
+    const deepTitle = tr(
+      "Tiefer lesen (bis ~500 Ränge)",
+      "Deep scan (up to ~500 ranks)",
+      "فحص أعمق (حتى ~500 مرتبة)"
+    );
+    const deepBtnHtml = hasCut
+      ? `<button type="button" data-kf-loot-deep="${escapeHtml(battleId)}" title="${escapeHtml(deepTitle)}" style="display:inline-flex;align-items:center;justify-content:center;padding:1.5px 5px;border-radius:999px;font-size:9.5px;font-weight:700;background:rgba(30,41,59,0.92);border:1px solid rgba(148,163,184,0.45);color:#e2e8f0;cursor:pointer;white-space:nowrap;flex-shrink:0;">🔍</button>`
+      : "";
+
     this._battleStripEl.title = tooltip;
-    this._battleStripEl.innerHTML = `${demoPill}${stalePill}${payoutBadge}${pillsHtml}`;
+    this._battleStripEl.innerHTML = `${demoPill}${stalePill}${payoutBadge}${pillsHtml}${deepBtnHtml}`;
+    const deepBtn = this._battleStripEl.querySelector("[data-kf-loot-deep]");
+    if (deepBtn) {
+      deepBtn.addEventListener("click", (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        this._triggerDeepScan(battleId, deepBtn, () => {
+          this._lastBattleSig = "";
+          this.renderInBattle(battleId);
+        });
+      });
+    }
   }
 
   async render() {
@@ -529,6 +616,15 @@ export class LootRadarOverlayModule {
         lootData?.source === "demo"
           ? `<span style="display:inline-flex;align-items:center;padding:${pad};border-radius:999px;font-size:${fontSize};font-weight:800;background:rgba(120,53,15,0.88);border:1px solid rgba(245,158,11,0.6);color:#fde68a;white-space:nowrap;flex-shrink:0;">DEMO</span>`
           : "";
+      const hasCut = lootData?.source !== "demo" && shownPills.some((p) => p.cut);
+      const deepTitle = tr(
+        "Tiefer lesen (bis ~500 Ränge)",
+        "Deep scan (up to ~500 ranks)",
+        "فحص أعمق (حتى ~500 مرتبة)"
+      );
+      const deepBtnHtml = hasCut
+        ? `<button type="button" data-kf-loot-deep="${escapeHtml(battleId)}" title="${escapeHtml(deepTitle)}" style="display:inline-flex;align-items:center;justify-content:center;padding:${pad};border-radius:999px;font-size:${fontSize};font-weight:700;background:rgba(30,41,59,0.95);border:1px solid rgba(148,163,184,0.5);color:#e2e8f0;cursor:pointer;white-space:nowrap;flex-shrink:0;">🔍</button>`
+        : "";
       bar.innerHTML =
         demoPill +
         shownPills
@@ -540,7 +636,21 @@ export class LootRadarOverlayModule {
           </span>
         `
         )
-        .join("");
+        .join("") +
+        deepBtnHtml;
+
+      const deepBtn = bar.querySelector("[data-kf-loot-deep]");
+      if (deepBtn) {
+        deepBtn.addEventListener("click", (ev) => {
+          ev.preventDefault();
+          ev.stopPropagation();
+          this._triggerDeepScan(battleId, deepBtn, () => {
+            wrap.remove();
+            card.removeAttribute("data-warera-loot-enhanced");
+            this.render();
+          });
+        });
+      }
 
       wrap.appendChild(bar);
       card.setAttribute("data-warera-loot-enhanced", "1");
