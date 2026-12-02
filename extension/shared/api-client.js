@@ -529,27 +529,48 @@ export function adaptLiveContracts(raw) {
  */
 export function adaptLiveLootRadar(raw) {
   const byBattle = {};
+  const byBattleByPool = {};
+  const battlesMeta = raw?.battles && typeof raw.battles === "object" ? raw.battles : {};
+
   for (const it of raw?.items || []) {
     const bid = String(it?.battle || "");
     const tier = Number(it?.tier || 0);
     const need = Number(it?.need ?? it?.holder_damage ?? 0);
     if (!bid || tier < 2 || need <= 0) continue;
 
+    const pool = String(it.pool || "round") === "battle" ? "battle" : "round";
+    const holderDamage = Number(it?.holder_damage ?? Math.max(0, need - 1));
+    const val = Number(it.value ?? it.price ?? 0);
+    const bMeta = battlesMeta[bid] || null;
+    const endsAt =
+      it.ends_at ??
+      it.payout_at ??
+      (pool === "round" ? (it.round_ends_at ?? bMeta?.round_end_at) : bMeta?.battle_end_at) ??
+      null;
+
+    const entry = {
+      battle: bid,
+      tier,
+      code: String(it.code || ""),
+      slot: String(it.slot || ""),
+      pool,
+      holder_damage: holderDamage,
+      need,
+      price: val,
+      value: val,
+      ends_at: endsAt
+    };
+
     if (!byBattle[bid]) byBattle[bid] = {};
     const existing = byBattle[bid][tier];
     if (!existing || need < existing.need) {
-      const val = Number(it.value ?? it.price ?? 0);
-      byBattle[bid][tier] = {
-        battle: bid,
-        tier,
-        code: String(it.code || ""),
-        slot: String(it.slot || ""),
-        pool: String(it.pool || "round"),
-        need,
-        price: val,
-        value: val,
-        ends_at: it.ends_at ?? it.round_ends_at ?? it.payout_at ?? null
-      };
+      byBattle[bid][tier] = entry;
+    }
+
+    if (!byBattleByPool[bid]) byBattleByPool[bid] = { round: {}, battle: {} };
+    const existingPool = byBattleByPool[bid][pool][tier];
+    if (!existingPool || need < existingPool.need) {
+      byBattleByPool[bid][pool][tier] = entry;
     }
   }
   return {
@@ -557,7 +578,8 @@ export function adaptLiveLootRadar(raw) {
     as_of: raw?.as_of || null,
     stale: Boolean(raw?.stale),
     source: "live",
-    byBattle
+    byBattle,
+    byBattleByPool
   };
 }
 

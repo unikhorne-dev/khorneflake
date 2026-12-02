@@ -220,11 +220,16 @@ class WareraOverlayController {
       }
       if (route.type === "market" && m.marketOverlay) {
         await this._safeRun("market", () => this.marketOverlay.render());
-      } else if (route.type === "battle" && m.battleOverlay) {
-        if (!this.battleOverlay.host) {
-          await this._safeRun("battle", () => this.battleOverlay.render(route.key));
-        } else {
-          await this._safeRun("battleEquip", () => this.battleOverlay.checkEquipmentChange(route.key));
+      } else if (route.type === "battle") {
+        if (m.battleOverlay) {
+          if (!this.battleOverlay.host) {
+            await this._safeRun("battle", () => this.battleOverlay.render(route.key));
+          } else {
+            await this._safeRun("battleEquip", () => this.battleOverlay.checkEquipmentChange(route.key));
+          }
+        }
+        if (m.lootRadarOverlay) {
+          await this._safeRun("lootRadarBattle", () => this.lootRadarOverlay.renderInBattle(route.key));
         }
       } else if (route.type === "unit" && m.musterOverlay && !this.musterOverlay.host) {
         await this._safeRun("muster", () => this.musterOverlay.render(route.key));
@@ -264,8 +269,9 @@ class WareraOverlayController {
       if (m.scrapOverlay) await this._safeRun("scrap", () => this.scrapOverlay.render());
     } else if (route.type === "unit" && m.musterOverlay) {
       await this._safeRun("muster", () => this.musterOverlay.render(route.key));
-    } else if (route.type === "battle" && m.battleOverlay) {
-      await this._safeRun("battle", () => this.battleOverlay.render(route.key));
+    } else if (route.type === "battle") {
+      if (m.battleOverlay) await this._safeRun("battle", () => this.battleOverlay.render(route.key));
+      if (m.lootRadarOverlay) await this._safeRun("lootRadarBattle", () => this.lootRadarOverlay.renderInBattle(route.key));
     } else if (route.type === "battlesList") {
       if (m.battleOverlay) await this._safeRun("auctions", () => this.auctionsOverlay.render());
       if (m.lootRadarOverlay) await this._safeRun("lootRadar", () => this.lootRadarOverlay.render());

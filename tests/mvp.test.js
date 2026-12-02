@@ -69,7 +69,10 @@ import {
   bestBattleLootBonusPct,
   lootPillBorderCss,
   buildLootFetchMessages,
-  formatLootPayoutHint
+  formatLootPayoutHint,
+  extractPlayerBattleDamage,
+  resolveReachedPoolTier,
+  LootRadarOverlayModule
 } from "../extension/content/modules/loot-radar-overlay.js";
 import {
   compareSemver,
@@ -1218,6 +1221,53 @@ test("Offene Auktion (nur currentWinner) gilt nicht als sicherer Vertrag, nur fi
   );
   const projSettled = computeSideBattleProjection(fc, settledBattle, "attacker", 0, "mu-mine");
   assert.equal(projSettled.contractConfirmed, true);
+});
+
+test("In-Battle Loot-Radar (Punkt B): holder_damage, getrennte Pools, 1-Zahl-Schutz, Restkosten und clear()", () => {
+  // B1: need = holder_damage + 1 -> Schaden 300000 bei need 300001 gilt als gehalten/erreicht
+  const adapted = adaptLiveLootRadar({
+    as_of: 1_700_000_000,
+    stale: true,
+    battles: { b1: { round_end_at: 1_700_001_800, battle_end_at: 1_700_010_800 } },
+    items: [
+      { battle: "b1", pool: "round", tier: 4, code: "sniper", holder_damage: 300_000, need: 300_001, value: 45 },
+      { battle: "b1", pool: "battle", tier: 4, code: "helmet4", holder_damage: 500_000, need: 500_001, value: 40 }
+    ]
+  });
+  // B2 + B4: Pools getrennt + Auszahlungszeit aus battles-Meta + stale erhalten
+  assert.equal(adapted.stale, true);
+  assert.equal(adapted.byBattleByPool.b1.round[4].ends_at, 1_700_001_800);
+  assert.equal(adapted.byBattleByPool.b1.battle[4].ends_at, 1_700_010_800);
+
+  const reached = resolveReachedPoolTier(adapted.byBattleByPool.b1.round, 300_000);
+  assert.equal(reached.highest?.code, "sniper");
+  assert.equal(reached.remainingToNext, 0);
+
+  // B3: Einzelne Zahl in der Leiste (z.B. 12 Treffer) gilt NICHT als Schaden
+  const oneNumBar = {
+    nodeType: 1,
+    hasAttribute: () => false,
+    childNodes: [{ nodeType: 1, hasAttribute: () => false, childNodes: [{ nodeType: 3, nodeValue: "12" }] }]
+  };
+  assert.equal(extractPlayerBattleDamage(oneNumBar), null);
+
+  // B6: Restkosten bei bereits geleistetem Schaden (100k von 300k -> nur 200k Restkosten)
+  const fc = { dph: 1000, pass: { hits: 10, cost_per_hit: 0.2, cost_per_1k: 0.2 } };
+  const totalEval = evaluateLootWorth(adapted.byBattleByPool.b1.round[4], fc, 0, 0);
+  const remEval = evaluateLootWorth(adapted.byBattleByPool.b1.round[4], fc, 0, 100_001);
+  assert.equal(totalEval.worth, false); // ~60 BTC > 45 BTC
+  assert.equal(remEval.worth, true); // ~40 BTC < 45 BTC
+
+  // Klein: clear() stellt barEl.style sauber wieder her
+  const mod = new LootRadarOverlayModule();
+  const fakeBar = { isConnected: true, style: { display: "flex", alignItems: "center", flexWrap: "wrap", gap: "6px" } };
+  mod._battleBarEl = fakeBar;
+  mod._savedBarStyle = { display: "block", alignItems: "", flexWrap: "", gap: "" };
+  globalThis.document = { querySelectorAll: () => [] };
+  mod.clear();
+  assert.equal(fakeBar.style.display, "block");
+  assert.equal(fakeBar.style.gap, "");
+  delete globalThis.document;
 });
 
 test("Kisten-Bilanz erkennt rote Kisten ohne Common und liest echte Zaehler statt Prozentwerte", () => {

@@ -16,11 +16,15 @@ export const LOOT_TIERS = {
 };
 
 /**
- * Vergleicht den Marktwert eines Loot-Items mit den persoenlichen Kampfkosten fuer `it.need` Schaden.
+ * Vergleicht den Marktwert eines Loot-Items mit den persoenlichen Kampfkosten.
+ * Ist bereits geleisteter Schaden im selben Pool bekannt (`alreadyDealtDamage`),
+ * werden nur die Restkosten bis `need` bewertet (Punkt B6).
  */
-export function evaluateLootWorth(it, fightCost, battleBonusPct = 0) {
+export function evaluateLootWorth(it, fightCost, battleBonusPct = 0, alreadyDealtDamage = 0) {
   const itemValue = Number(it?.value ?? it?.price ?? 0);
   const need = Number(it?.need ?? 0);
+  const dealt = Math.max(0, Number(alreadyDealtDamage || 0));
+  const remainingNeed = Math.max(0, need - dealt);
   let costPer1k = null;
   if (fightCost?.pass && Number(fightCost.pass.hits) > 0 && Number(fightCost.dph) > 0) {
     const rawCpk = fightCost.pass.cost_per_1k;
@@ -37,18 +41,135 @@ export function evaluateLootWorth(it, fightCost, battleBonusPct = 0) {
       worth: null,
       itemValue: itemValue > 0 ? itemValue : null,
       damageCost: null,
+      remainingNeed,
       net: null
     };
   }
-  const damageCost = (need / 1000) * (costPer1k / mult);
+  const damageCost = (remainingNeed / 1000) * (costPer1k / mult);
   const net = itemValue - damageCost;
   return {
     known: true,
     worth: damageCost < itemValue,
     itemValue,
     damageCost,
+    remainingNeed,
     net
   };
+}
+
+/**
+ * Parst kompakte Schadenszahlen wie "30.55k", "1.2M" oder "850".
+ */
+export function parseCompactDamage(raw) {
+  const s = String(raw || "").trim().replace(/\s+/g, "");
+  const m = s.match(/^(\d+(?:[.,]\d+)?)([kKmMbB])?$/);
+  if (!m) return null;
+  const num = Number(m[1].replace(",", "."));
+  if (!Number.isFinite(num) || num < 0) return null;
+  const unit = (m[2] || "").toLowerCase();
+  if (unit === "k") return num * 1_000;
+  if (unit === "m") return num * 1_000_000;
+  if (unit === "b") return num * 1_000_000_000;
+  return num;
+}
+
+/**
+ * Liest den eigenen Schaden aus der Fortschrittsleiste ([Hits] [Schaden] [Kisten]).
+ * Punkt B3: Bei nur einer Zahl in der Leiste wird null geliefert (koennte die Trefferzahl sein).
+ */
+export function extractPlayerBattleDamage(barEl) {
+  if (!barEl) return null;
+  const tokens = [];
+  const walk = (node) => {
+    if (!node) return;
+    if (node.nodeType === 1) {
+      if (node.hasAttribute?.("data-warera-overlay-id")) return;
+      for (const child of node.childNodes || []) walk(child);
+    } else if (node.nodeType === 3) {
+      const parts = String(node.nodeValue || "").trim().split(/\s+/);
+      for (const part of parts) {
+        if (part) tokens.push(part);
+      }
+    }
+  };
+  walk(barEl);
+
+  const nums = [];
+  for (const tok of tokens) {
+    const val = parseCompactDamage(tok);
+    if (val !== null) nums.push(val);
+  }
+  return nums.length >= 2 ? nums[1] : null;
+}
+
+/**
+ * Prueft fuer einen eindeutig bekannten Pool, ob ein Item vom Spieler erreicht/gehalten wird.
+ * Punkt B1: `need` ist `holder_damage + 1`, daher gilt `playerDamage >= holder_damage` als erreicht.
+ */
+export function resolveReachedPoolTier(poolTierMap, playerDamage) {
+  if (!poolTierMap || typeof poolTierMap !== "object") {
+    return { reached: [], highest: null, next: null, remainingToNext: 0 };
+  }
+  const entries = Object.values(poolTierMap)
+    .filter((it) => it && LOOT_TIERS[it.tier] && Number(it.need) > 0)
+    .map((it) => {
+      const holderDmg = Number(it.holder_damage ?? Math.max(0, Number(it.need) - 1));
+      return { ...it, holder_damage: holderDmg, meta: LOOT_TIERS[it.tier] };
+    });
+
+  if (playerDamage == null || !Number.isFinite(Number(playerDamage)) || Number(playerDamage) < 0) {
+    const next = entries.slice().sort((a, b) => a.need - b.need)[0] || null;
+    return { reached: [], highest: null, next, remainingToNext: next ? next.need : 0 };
+  }
+
+  const dmg = Number(playerDamage);
+  const reached = entries
+    .filter((it) => dmg >= it.holder_damage)
+    .sort((a, b) => b.tier - a.tier || a.need - b.need);
+  const highest = reached[0] || null;
+  const unreached = entries
+    .filter((it) => dmg < it.holder_damage)
+    .sort((a, b) => a.need - b.need || b.tier - a.tier);
+  const next = unreached[0] || null;
+  const remainingToNext = next ? Math.max(0, Number(next.need) - dmg) : 0;
+
+  return { reached, highest, next, remainingToNext };
+}
+
+function findBattleProgressBar(doc = document) {
+  if (!doc?.querySelectorAll) return null;
+  const buttons = [...doc.querySelectorAll("button")];
+  const fightBtns = buttons.filter((b) => {
+    const t = (b.textContent || "").trim();
+    return /\b(verteidigen|defend|angreifen|angriff|attack|widersetzen|resist)\b/i.test(t);
+  });
+  if (fightBtns.length === 0) return null;
+
+  const btnBottom = Math.max(...fightBtns.map((b) => b.getBoundingClientRect().bottom));
+  const btnLeft = Math.min(...fightBtns.map((b) => b.getBoundingClientRect().left));
+  const btnRight = Math.max(...fightBtns.map((b) => b.getBoundingClientRect().right));
+
+  let best = null;
+  let bestScore = Infinity;
+  const candidates = [...doc.querySelectorAll("div, section")];
+  for (const el of candidates) {
+    if (el.closest?.("[data-warera-overlay-id]")) continue;
+    if (fightBtns.some((b) => el.contains(b) || b.contains(el))) continue;
+    const r = el.getBoundingClientRect();
+    if (r.width < 180 || r.height < 20 || r.height > 72) continue;
+    const dy = r.top - btnBottom;
+    if (dy < -4 || dy > 95) continue;
+    if (r.right < btnLeft + 60 || r.left > btnRight - 60) continue;
+
+    if (extractPlayerBattleDamage(el) === null) continue;
+    const widthDelta = Math.abs(r.width - (btnRight - btnLeft));
+    const score = Math.max(0, dy) * 3 + widthDelta * 0.25 + r.height * 0.2;
+    if (score < bestScore) {
+      bestScore = score;
+      best = el;
+    }
+  }
+  return best;
 }
 
 /**
@@ -135,9 +256,28 @@ export class LootRadarOverlayModule {
     this._cachedFightCost = null;
     this._cachedContracts = null;
     this._cachedAt = 0;
+    this._battleBarEl = null;
+    this._savedBarStyle = null;
+    this._battleStripEl = null;
+    this._battleId = null;
+    this._lastBattleSig = "";
   }
 
   clear() {
+    if (this._battleStripEl) {
+      this._battleStripEl.remove();
+      this._battleStripEl = null;
+    }
+    if (this._battleBarEl && this._savedBarStyle && this._battleBarEl.isConnected) {
+      this._battleBarEl.style.display = this._savedBarStyle.display;
+      this._battleBarEl.style.alignItems = this._savedBarStyle.alignItems;
+      this._battleBarEl.style.flexWrap = this._savedBarStyle.flexWrap;
+      this._battleBarEl.style.gap = this._savedBarStyle.gap;
+    }
+    this._battleBarEl = null;
+    this._savedBarStyle = null;
+    this._battleId = null;
+    this._lastBattleSig = "";
     for (const h of this.mountedHosts) h.remove();
     this.mountedHosts = [];
     this._cachedLoot = null;
@@ -149,32 +289,159 @@ export class LootRadarOverlayModule {
       .forEach((el) => el.removeAttribute("data-warera-loot-enhanced"));
   }
 
+  async _ensureLootData() {
+    if (this._cachedLoot && Date.now() - this._cachedAt <= 60_000) {
+      return this._cachedLoot;
+    }
+    try {
+      const detectedId = detectCurrentPlayerFromDom(document)?.id || "";
+      const [lootMsg, costMsg, contractsMsg] = buildLootFetchMessages(detectedId);
+      const [freshLoot, freshCost, freshContracts] = await Promise.all([
+        callBackground(lootMsg),
+        costMsg ? callBackground(costMsg).catch(() => null) : Promise.resolve(null),
+        contractsMsg ? callBackground(contractsMsg).catch(() => null) : Promise.resolve(null)
+      ]);
+      this._cachedLoot = freshLoot;
+      this._cachedFightCost = freshCost && !freshCost.error ? freshCost : null;
+      this._cachedContracts = freshContracts && !freshContracts.error ? freshContracts : null;
+      this._cachedAt = Date.now();
+      return freshLoot;
+    } catch (err) {
+      console.warn("[Khorneflake] Loot-Radar Fehler:", err);
+      return null;
+    }
+  }
+
+  /**
+   * Rendert den Loot-Radar direkt in der aktiven Schlacht (/battle/<id>) in der Fortschrittsleiste.
+   * Trennt Runden- und Schlacht-Pool (R/S), zeigt Auszahlungszeit und stale-Hinweis und
+   * macht ohne belegten Pool-Abgleich bewusst keine ungesicherte "erreicht"-Aussage (Punkt B).
+   */
+  async renderInBattle(battleId) {
+    if (!battleId) return;
+    const lootData = await this._ensureLootData();
+    if (!lootData) return;
+
+    const poolMaps = lootData?.byBattleByPool?.[battleId];
+    const combinedEntries = [];
+    if (poolMaps) {
+      for (const poolKey of ["round", "battle"]) {
+        for (const it of Object.values(poolMaps[poolKey] || {})) {
+          combinedEntries.push(it);
+        }
+      }
+    } else if (lootData?.byBattle?.[battleId]) {
+      combinedEntries.push(...Object.values(lootData.byBattle[battleId]));
+    }
+
+    if (combinedEntries.length === 0) {
+      if (this._battleStripEl) {
+        this._battleStripEl.remove();
+        this._battleStripEl = null;
+      }
+      return;
+    }
+
+    // Gecachte Fortschrittsleiste weiterverwenden statt bei jedem Rescan alle div/section zu messen
+    const barEl = this._battleBarEl?.isConnected ? this._battleBarEl : findBattleProgressBar(document);
+    if (!barEl) return;
+    this._battleId = battleId;
+    this._battleBarEl = barEl;
+
+    const bonusPct = bestBattleLootBonusPct(this._cachedContracts?.rows, battleId);
+    const pills = combinedEntries
+      .filter((it) => it && LOOT_TIERS[it.tier] && Number(it.need) > 0)
+      .map((it) => {
+        const meta = LOOT_TIERS[it.tier];
+        const worthInfo = evaluateLootWorth(it, this._cachedFightCost, bonusPct, 0);
+        return { ...it, meta, ...worthInfo };
+      })
+      .sort((a, b) => b.tier - a.tier || a.need - b.need)
+      .slice(0, 6);
+    if (pills.length === 0) return;
+
+    // Punkt B5: Signatur enthaelt as_of, stale und alle Pillen-Werte -> frische Daten rendern immer neu
+    const sig = `${lootData.as_of || ""}|${Boolean(lootData.stale)}|${lootData.source || ""}|${pills
+      .map((p) => `${p.pool}:${p.tier}:${p.need}:${p.worth}`)
+      .join(",")}`;
+    if (this._battleStripEl?.isConnected && this._lastBattleSig === sig) return;
+    this._lastBattleSig = sig;
+
+    if (!this._battleStripEl || !this._battleStripEl.isConnected) {
+      const strip = document.createElement("div");
+      strip.setAttribute("data-warera-overlay-id", `loot-battle-${battleId}`);
+      strip.style.cssText =
+        "margin-left:auto;display:inline-flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:4px;max-width:100%;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Inter,sans-serif;";
+      if (getComputedStyle(barEl).display === "block") {
+        this._savedBarStyle = {
+          display: barEl.style.display,
+          alignItems: barEl.style.alignItems,
+          flexWrap: barEl.style.flexWrap,
+          gap: barEl.style.gap
+        };
+        barEl.style.display = "flex";
+        barEl.style.alignItems = "center";
+        barEl.style.flexWrap = "wrap";
+        barEl.style.gap = "6px";
+      }
+      barEl.appendChild(strip);
+      this._battleStripEl = strip;
+      this.mountedHosts.push(strip);
+    }
+
+    const earliestEnd = pills
+      .map((p) => p.ends_at)
+      .filter((v) => v != null)
+      .sort((a, b) => Number(a) - Number(b))[0];
+    const payoutText = formatLootPayoutHint(earliestEnd);
+
+    const tooltip = pills
+      .map((p) => {
+        const poolLabel = p.pool === "round" ? tr("Runde", "Round") : tr("Schlacht", "Battle");
+        const pHint = formatLootPayoutHint(p.ends_at);
+        const pStr = pHint ? `, ${pHint}` : "";
+        const worthStr = p.known
+          ? ` (${tr("Wert", "val")} ~${p.itemValue.toFixed(1)} vs. ${tr("Gesamtkosten", "total cost")} ~${p.damageCost.toFixed(1)} BTC)`
+          : "";
+        return `${p.meta.label} ${p.code} (${poolLabel}${pStr}): ${formatNumber(p.need)} DMG${worthStr}`;
+      })
+      .join(" | ");
+
+    const demoPill =
+      lootData.source === "demo"
+        ? `<span style="display:inline-flex;align-items:center;padding:1.5px 5px;border-radius:999px;font-size:9.5px;font-weight:800;background:rgba(120,53,15,0.88);border:1px solid rgba(245,158,11,0.6);color:#fde68a;white-space:nowrap;">DEMO</span>`
+        : "";
+    const stalePill = lootData.stale
+      ? `<span style="display:inline-flex;align-items:center;padding:1.5px 5px;border-radius:999px;font-size:9.5px;font-weight:700;background:rgba(120,53,15,0.75);border:1px solid rgba(245,158,11,0.45);color:#fde68a;white-space:nowrap;">${escapeHtml(tr("Cache", "Stale"))}</span>`
+      : "";
+    const payoutBadge = payoutText
+      ? `<span style="font-size:9.5px;color:#94a3b8;white-space:nowrap;">⏱ ${escapeHtml(payoutText)}</span>`
+      : "";
+
+    const pillsHtml = pills
+      .map((p) => {
+        const poolTag = p.pool === "round" ? tr("R", "R") : tr("S", "B");
+        return `
+          <span style="display:inline-flex;align-items:center;gap:2.5px;padding:1.5px 5px;border-radius:999px;font-size:10px;font-weight:700;background:${p.meta.bg};${lootPillBorderCss(p)}color:${p.meta.color};white-space:nowrap;flex-shrink:0;">
+            <span style="font-size:8.5px;opacity:0.85;">${escapeHtml(poolTag)}</span>
+            ${escapeHtml(formatNumber(p.need))}
+          </span>
+        `;
+      })
+      .join("");
+
+    this._battleStripEl.title = tooltip;
+    this._battleStripEl.innerHTML = `${demoPill}${stalePill}${payoutBadge}${pillsHtml}`;
+  }
+
   async render() {
     pruneDisconnected(this.mountedHosts);
 
     const links = [...document.querySelectorAll('a[href^="/battle/"]')];
     if (links.length === 0) return;
 
-    let lootData = this._cachedLoot;
-    if (!lootData || Date.now() - this._cachedAt > 60_000) {
-      try {
-        const detectedId = detectCurrentPlayerFromDom(document)?.id || "";
-        const [lootMsg, costMsg, contractsMsg] = buildLootFetchMessages(detectedId);
-        const [freshLoot, freshCost, freshContracts] = await Promise.all([
-          callBackground(lootMsg),
-          costMsg ? callBackground(costMsg).catch(() => null) : Promise.resolve(null),
-          contractsMsg ? callBackground(contractsMsg).catch(() => null) : Promise.resolve(null)
-        ]);
-        lootData = freshLoot;
-        this._cachedLoot = freshLoot;
-        this._cachedFightCost = freshCost && !freshCost.error ? freshCost : null;
-        this._cachedContracts = freshContracts && !freshContracts.error ? freshContracts : null;
-        this._cachedAt = Date.now();
-      } catch (err) {
-        console.warn("[Khorneflake] Loot-Radar Fehler:", err);
-        return;
-      }
-    }
+    const lootData = await this._ensureLootData();
+    if (!lootData) return;
 
     const byBattle = lootData?.byBattle || {};
 
