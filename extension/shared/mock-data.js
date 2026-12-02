@@ -361,6 +361,7 @@ export function getMockFightCost(userId = "demo") {
       income_per_hit: 2.32,
       profit_total: 8.36,
       cost_total: 42.68,
+      cost_per_1k: 1.3662,
       btc: { ammo: 18.2, food: 12.1, wear: 12.38, bounty: 38.4, cases: 12.64, spoils: 0 }
     },
     day: {

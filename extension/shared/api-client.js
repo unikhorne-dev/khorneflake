@@ -254,6 +254,7 @@ export function adaptLiveFightCost(raw, userId) {
       income_per_hit: passHits > 0 ? passIncome / passHits : 0,
       profit_total: passProfit,
       cost_total: passCost,
+      cost_per_1k: Number(winPass.cost_per_1k ?? (passDamage > 0 ? (passCost / passDamage) * 1000 : 0)),
       btc: winPass.btc || {}
     },
     day: {
@@ -486,6 +487,12 @@ export function adaptLiveContracts(raw) {
     const minPerK = combo?.contract?.min_per_k != null ? Number(combo.contract.min_per_k) : null;
     const damage = m0 ? Number(m0[8] ?? m0[0] ?? 0) : 0;
 
+    const baseCombo = (z.default && combos[z.default]) || combos["none|none"] || combo;
+    const baseM0 = Array.isArray(baseCombo?.m) && Array.isArray(baseCombo.m[0]) ? baseCombo.m[0] : null;
+    const baseBonusPct = baseM0
+      ? Number(baseM0[9] ?? baseM0[1] ?? 0)
+      : Number(baseCombo?.bonus?.lead ?? bonusPct);
+
     rows.push({
       battle: String(z.battle || ""),
       side: z.side || "",
@@ -495,6 +502,7 @@ export function adaptLiveContracts(raw) {
       combo_key: comboKey,
       is_full_order: comboKey === "high|high",
       bonus_pct: bonusPct,
+      base_bonus_pct: baseBonusPct,
       damage,
       min_per_k: minPerK,
       cap_pct: z.cap_pct ?? null,
@@ -525,6 +533,7 @@ export function adaptLiveLootRadar(raw) {
     if (!byBattle[bid]) byBattle[bid] = {};
     const existing = byBattle[bid][tier];
     if (!existing || need < existing.need) {
+      const val = Number(it.value ?? it.price ?? 0);
       byBattle[bid][tier] = {
         battle: bid,
         tier,
@@ -532,7 +541,8 @@ export function adaptLiveLootRadar(raw) {
         slot: String(it.slot || ""),
         pool: String(it.pool || "round"),
         need,
-        price: Number(it.price || 0)
+        price: val,
+        value: val
       };
     }
   }

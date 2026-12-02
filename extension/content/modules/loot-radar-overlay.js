@@ -5,6 +5,7 @@
 import { callBackground } from "../bridge.js";
 import { escapeHtml, formatNumber, pruneDisconnected } from "../styles.js";
 import { tr } from "../../shared/i18n.js";
+import { detectCurrentPlayerFromDom } from "../../shared/selectors.js";
 
 export const LOOT_TIERS = {
   6: { label: "Mythic", color: "#f87171", bg: "rgba(239,68,68,0.2)", border: "rgba(239,68,68,0.5)", cheapMax: 1_000_000 },
@@ -15,21 +16,87 @@ export const LOOT_TIERS = {
 };
 
 /**
- * Waehlt fuer eine Schlacht bis zu 3 kompakte Loot-Pills (hoechste/guenstigste Tiers zuerst).
+ * Vergleicht den Marktwert eines Loot-Items mit den persoenlichen Kampfkosten fuer `it.need` Schaden.
+ */
+export function evaluateLootWorth(it, fightCost, battleBonusPct = 0) {
+  const itemValue = Number(it?.value ?? it?.price ?? 0);
+  const need = Number(it?.need ?? 0);
+  let costPer1k = null;
+  if (fightCost?.pass && Number(fightCost.pass.hits) > 0 && Number(fightCost.dph) > 0) {
+    const rawCpk = fightCost.pass.cost_per_1k;
+    if (rawCpk != null && Number.isFinite(Number(rawCpk)) && Number(rawCpk) >= 0) {
+      costPer1k = Number(rawCpk);
+    } else {
+      costPer1k = (Number(fightCost.pass.cost_per_hit || 0) / Number(fightCost.dph)) * 1000;
+    }
+  }
+  const mult = 1 + Number(battleBonusPct || 0) / 100;
+  if (!(itemValue > 0) || !(need > 0) || costPer1k == null || !(mult > 0.05)) {
+    return {
+      known: false,
+      worth: null,
+      itemValue: itemValue > 0 ? itemValue : null,
+      damageCost: null,
+      net: null
+    };
+  }
+  const damageCost = (need / 1000) * (costPer1k / mult);
+  const net = itemValue - damageCost;
+  return {
+    known: true,
+    worth: damageCost < itemValue,
+    itemValue,
+    damageCost,
+    net
+  };
+}
+
+/**
+ * Liefert den besten bereits aktiven Kampfseiten-Bonus (ohne hypothetische Orders) fuer `battleId`.
+ */
+export function bestBattleLootBonusPct(contractRows, battleId) {
+  if (!Array.isArray(contractRows) || !battleId) return 0;
+  const target = String(battleId);
+  let best = null;
+  for (const r of contractRows) {
+    if (String(r?.battle || "") !== target) continue;
+    const pct = Number(r?.base_bonus_pct ?? 0);
+    if (Number.isFinite(pct) && (best === null || pct > best)) best = pct;
+  }
+  return best ?? 0;
+}
+
+/**
+ * Liefert die Rahmen-CSS-Regeln je nach Wirtschaftlichkeit (gruen = lohnt sich, rot = teurer als Itemwert).
+ */
+export function lootPillBorderCss(p) {
+  if (p?.worth === true) {
+    return "border:1.5px solid #22c55e;box-shadow:0 0 0 1px rgba(34,197,94,0.38);";
+  }
+  if (p?.worth === false) {
+    return "border:1.5px solid #ef4444;box-shadow:0 0 0 1px rgba(239,68,68,0.35);";
+  }
+  return `border:1px solid ${p?.meta?.border || "rgba(148,163,184,0.4)"};`;
+}
+
+/**
+ * Waehlt fuer eine Schlacht bis zu 3 kompakte Loot-Pills (lohnende Schnaeppchen & hoechste Tiers zuerst).
  * Exportiert fuer direkte Unit-Tests.
  */
-export function selectBattleLootPills(tierMap, maxPills = 3) {
+export function selectBattleLootPills(tierMap, maxPills = 3, fightCost = null, battleBonusPct = 0) {
   if (!tierMap || typeof tierMap !== "object") return [];
   const entries = Object.values(tierMap)
     .filter((it) => it && LOOT_TIERS[it.tier] && Number(it.need) > 0)
     .map((it) => {
       const meta = LOOT_TIERS[it.tier];
       const isBargain = Number(it.need) <= meta.cheapMax;
-      return { ...it, meta, isBargain };
+      const worthInfo = evaluateLootWorth(it, fightCost, battleBonusPct);
+      return { ...it, meta, isBargain, ...worthInfo };
     });
 
-  // Schnaeppchen zuerst, danach hoechster Tier, danach geringster Schaden
+  // Lohnende Deals zuerst (falls bekannt), danach Schnaeppchen, danach hoechster Tier, danach geringster Schaden
   entries.sort((a, b) => {
+    if (a.worth !== null && b.worth !== null && a.worth !== b.worth) return a.worth ? -1 : 1;
     if (a.isBargain !== b.isBargain) return a.isBargain ? -1 : 1;
     if (a.tier !== b.tier) return b.tier - a.tier;
     return a.need - b.need;
@@ -43,6 +110,8 @@ export class LootRadarOverlayModule {
     /** @type {HTMLElement[]} */
     this.mountedHosts = [];
     this._cachedLoot = null;
+    this._cachedFightCost = null;
+    this._cachedContracts = null;
     this._cachedAt = 0;
   }
 
@@ -50,6 +119,8 @@ export class LootRadarOverlayModule {
     for (const h of this.mountedHosts) h.remove();
     this.mountedHosts = [];
     this._cachedLoot = null;
+    this._cachedFightCost = null;
+    this._cachedContracts = null;
     this._cachedAt = 0;
     document
       .querySelectorAll("[data-warera-loot-enhanced]")
@@ -65,8 +136,16 @@ export class LootRadarOverlayModule {
     let lootData = this._cachedLoot;
     if (!lootData || Date.now() - this._cachedAt > 60_000) {
       try {
-        lootData = await callBackground({ type: "GET_LOOT_RADAR" });
-        this._cachedLoot = lootData;
+        const detectedId = detectCurrentPlayerFromDom(document)?.id || "";
+        const [freshLoot, freshCost, freshContracts] = await Promise.all([
+          callBackground({ type: "GET_LOOT_RADAR" }),
+          callBackground({ type: "GET_FIGHT_COST", detectedId }).catch(() => null),
+          callBackground({ type: "GET_PLAYER_CONTRACTS", detectedId }).catch(() => null)
+        ]);
+        lootData = freshLoot;
+        this._cachedLoot = freshLoot;
+        this._cachedFightCost = freshCost && !freshCost.error ? freshCost : null;
+        this._cachedContracts = freshContracts && !freshContracts.error ? freshContracts : null;
         this._cachedAt = Date.now();
       } catch (err) {
         console.warn("[Khorneflake] Loot-Radar Fehler:", err);
@@ -84,7 +163,8 @@ export class LootRadarOverlayModule {
       const tierMap = byBattle[battleId];
       if (!tierMap) continue;
 
-      const pills = selectBattleLootPills(tierMap, 5);
+      const bonusPct = bestBattleLootBonusPct(this._cachedContracts?.rows, battleId);
+      const pills = selectBattleLootPills(tierMap, 5, this._cachedFightCost, bonusPct);
       if (pills.length === 0) continue;
 
       // Passenden Karten-Container rund um den Battle-Link finden
@@ -104,14 +184,22 @@ export class LootRadarOverlayModule {
       }
 
       const isNarrowCard = rect.width < 260;
-      const shownPills = isNarrowCard ? selectBattleLootPills(tierMap, 3) : pills;
+      const shownPills = isNarrowCard ? pills.slice(0, 3) : pills;
 
       const tooltip = Object.values(tierMap)
         .sort((a, b) => b.tier - a.tier)
         .map((it) => {
           const meta = LOOT_TIERS[it.tier];
-          const poolLabel = it.pool === "round" ? tr("Runde", "Round") : tr("Schlacht", "Battle");
-          const priceStr = it.price > 0 ? ` (~${it.price.toFixed(1)} BTC)` : "";
+          const poolLabel = it.pool === "round" ? tr("Runde", "Round", "جولة") : tr("Schlacht", "Battle", "معركة");
+          const w = evaluateLootWorth(it, this._cachedFightCost, bonusPct);
+          if (w.known) {
+            const mark = w.worth ? "✓ " : "✕ ";
+            const netSign = w.net >= 0 ? "+" : "";
+            const worthStr = ` (${tr("Wert", "val", "القيمة")} ~${w.itemValue.toFixed(1)} vs. ${tr("Kosten", "cost", "التكلفة")} ~${w.damageCost.toFixed(1)} BTC, ${netSign}${w.net.toFixed(1)} BTC)`;
+            return `${mark}${meta?.label || it.tier} ${it.code} (${poolLabel}): ${formatNumber(it.need)} DMG${worthStr}`;
+          }
+          const val = Number(it.value ?? it.price ?? 0);
+          const priceStr = val > 0 ? ` (~${val.toFixed(1)} BTC)` : "";
           return `${meta?.label || it.tier} ${it.code} (${poolLabel}): ${formatNumber(it.need)} DMG${priceStr}`;
         })
         .join(" | ");
@@ -125,14 +213,14 @@ export class LootRadarOverlayModule {
 
       const bar = document.createElement("div");
       bar.style.cssText =
-        "pointer-events:auto;display:inline-flex;flex-wrap:nowrap;align-items:center;gap:2px;max-width:100%;overflow:hidden;padding:1.5px 4px;border-radius:7px;background:rgba(11,17,32,0.92);border:1px solid rgba(148,163,184,0.28);font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Inter,sans-serif;";
+        "pointer-events:auto;display:inline-flex;flex-wrap:nowrap;align-items:center;gap:3px;max-width:100%;overflow:hidden;padding:2px 4px;border-radius:7px;background:rgba(11,17,32,0.92);border:1px solid rgba(148,163,184,0.28);font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Inter,sans-serif;";
       bar.title = tooltip;
       const fontSize = isNarrowCard ? "8.5px" : "9.5px";
       const pad = isNarrowCard ? "1px 3px" : "1px 4px";
       bar.innerHTML = shownPills
         .map(
           (p) => `
-          <span style="display:inline-flex;align-items:center;gap:2px;padding:${pad};border-radius:999px;font-size:${fontSize};font-weight:700;background:${p.meta.bg};border:1px solid ${p.meta.border};color:${p.meta.color};white-space:nowrap;flex-shrink:0;">
+          <span style="display:inline-flex;align-items:center;gap:2px;padding:${pad};border-radius:999px;font-size:${fontSize};font-weight:700;background:${p.meta.bg};${lootPillBorderCss(p)}color:${p.meta.color};white-space:nowrap;flex-shrink:0;">
             <span style="width:4.5px;height:4.5px;border-radius:50%;background:${p.meta.color};display:inline-block;"></span>
             ${escapeHtml(formatNumber(p.need))}
           </span>

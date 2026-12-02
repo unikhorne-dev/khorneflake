@@ -62,7 +62,12 @@ import {
   computeCaseLuck,
   classifyRarityFromRgb
 } from "../extension/content/modules/case-odds-overlay.js";
-import { selectBattleLootPills } from "../extension/content/modules/loot-radar-overlay.js";
+import {
+  selectBattleLootPills,
+  evaluateLootWorth,
+  bestBattleLootBonusPct,
+  lootPillBorderCss
+} from "../extension/content/modules/loot-radar-overlay.js";
 import {
   compareSemver,
   isNewerVersion,
@@ -1004,4 +1009,69 @@ test("buildPackages erzeugt valide Chrome- und Firefox-Pakete in dist/", () => {
   const parity = verifyPackageParity(chromeDir, firefoxDir);
   assert.equal(parity.ok, true);
   assert.ok(parity.fileCount > 15);
+});
+
+test("Loot-Radar bewertet Wirtschaftlichkeit (gruener vs. roter Pillen-Rahmen) aus it.value und Kampfkosten", () => {
+  const adapted = adaptLiveLootRadar({
+    as_of: 1_700_000_000,
+    items: [
+      { battle: "b-worth", pool: "round", tier: 4, code: "sniper", need: 20_000, value: 35.0 },
+      { battle: "b-worth", pool: "battle", tier: 3, code: "boots3", need: 15_000, value: 10.0 },
+      { battle: "b-worth", pool: "round", tier: 2, code: "gloves2", need: 5_000, value: null }
+    ]
+  });
+  const tiers = adapted.byBattle["b-worth"];
+  assert.equal(tiers[4].price, 35.0);
+  assert.equal(tiers[4].value, 35.0);
+  assert.equal(tiers[2].value, 0);
+
+  const contracts = adaptLiveContracts({
+    rows: [
+      {
+        battle: "b-worth",
+        side: "attacker",
+        default: "none|none",
+        combos: {
+          "none|none": { m: [[100_000, 25, 0.1, 0, 0, 2, 100_000, 0.1, 100_000, 25]] },
+          "high|high": { m: [[130_000, 55, 0.1, 0, 0, 2, 130_000, 0.1, 130_000, 55]] }
+        }
+      }
+    ]
+  });
+  // Basis-Bonus ohne hypothetische Orders ist +25% (nicht +55%)
+  const bonusPct = bestBattleLootBonusPct(contracts.rows, "b-worth");
+  assert.equal(bonusPct, 25);
+
+  // Basis-Kosten 1.25 BTC/1k; mit +25% Bonus effektiv 1.00 BTC/1k
+  const fightCost = {
+    dph: 1000,
+    pass: { hits: 20, damage: 20_000, cost_per_hit: 1.25, cost_per_1k: 1.25 }
+  };
+
+  // Epic Sniper: 20k * 1.00 = 20 BTC Kosten < 35 BTC Wert -> lohnt sich (gruen)
+  const good = evaluateLootWorth(tiers[4], fightCost, bonusPct);
+  assert.equal(good.known, true);
+  assert.equal(good.worth, true);
+  assert.equal(Number(good.damageCost.toFixed(2)), 20.0);
+  assert.equal(Number(good.net.toFixed(2)), 15.0);
+  assert.ok(lootPillBorderCss(good).includes("#22c55e"));
+
+  // Rare Boots: 15k * 1.00 = 15 BTC Kosten >= 10 BTC Wert -> lohnt sich nicht (rot)
+  const bad = evaluateLootWorth(tiers[3], fightCost, bonusPct);
+  assert.equal(bad.known, true);
+  assert.equal(bad.worth, false);
+  assert.equal(Number(bad.damageCost.toFixed(2)), 15.0);
+  assert.equal(Number(bad.net.toFixed(2)), -5.0);
+  assert.ok(lootPillBorderCss(bad).includes("#ef4444"));
+
+  // Ohne Preis -> neutraler Rahmen
+  const unknown = evaluateLootWorth(tiers[2], fightCost, bonusPct);
+  assert.equal(unknown.known, false);
+  assert.equal(unknown.worth, null);
+
+  // Sortierung bevorzugt lohnende Deals vor unrentablen
+  const pills = selectBattleLootPills(tiers, 3, fightCost, bonusPct);
+  assert.equal(pills[0].tier, 4);
+  assert.equal(pills[0].worth, true);
+  assert.equal(pills[1].worth, false);
 });
