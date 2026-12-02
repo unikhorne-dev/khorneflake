@@ -484,12 +484,12 @@ test("computeSideBattleProjection rechnet Seiten-Bonus, Kopfgeld, Vertrag und BT
   const battleData = {
     battle: { attacker: "Mexico", defender: "Costa Rica" },
     sides: {
-      defender: { country: "Costa Rica", bounty_per_1k: 1.5, bounty_pool: 30, contract_per_1k: 0.5 },
+      defender: { country: "Costa Rica", bounty_per_1k: 1.5, bounty_pool: 30, contract_per_1k: 0.5, contract_winner_mu: "mu-1" },
       attacker: { country: "Mexico", bounty_per_1k: 0, bounty_pool: 0, contract_per_1k: 0 }
     }
   };
 
-  const defProj = computeSideBattleProjection(fightCost, battleData, "defender", 35);
+  const defProj = computeSideBattleProjection(fightCost, battleData, "defender", 35, "mu-1");
   assert.equal(defProj.effectiveDph, 1350);
   assert.equal(defProj.effectiveBurst, 27000);
   assert.equal(defProj.effective24h, 135000);
@@ -726,6 +726,32 @@ test("CraftOverlayModule arbeitet mit geschlossenem Shadow Root (shadowRoot === 
   } finally {
     globalThis.document = origDoc;
   }
+});
+
+test("computeSideBattleProjection zaehlt Vertrag nur bei eigener MU in BTC/Hit, sonst moeglich", () => {
+  const fightCost = {
+    dph: 1000,
+    pass: { hits: 10, damage: 10000, cost_per_hit: 1.0, btc: { cases: 0, spoils: 0 } },
+    day: { hits: 100, damage: 100000 }
+  };
+  const battle = adaptLiveBattle(
+    { attackerCountry: "Germany", defenderCountry: "Poland", attackerCountryId: "c1", defenderCountryId: "c2" },
+    "b1",
+    "https://warera.unikhorne.dev",
+    { bounties: [{ battleId: "b1", side: "attacker", perK: 0.2, pool: 50 }] },
+    { auctions: [{ battle: "b1", forCountrySide: "attacker", currentPerK: 0.5, currentWinner: "mu-own" }] }
+  );
+
+  // Fremde oder unbekannte MU: Vertrag fliesst NICHT in profitPerHit ein (0.2 - 1.0 = -0.8)
+  const foreign = computeSideBattleProjection(fightCost, battle, "attacker", 0, "mu-other");
+  assert.equal(foreign.contractConfirmed, false);
+  assert.equal(foreign.contractPer1k, 0.5);
+  assert.equal(Number(foreign.profitPerHit.toFixed(2)), -0.8);
+
+  // Eigene MU: Vertrag zaehlt voll mit (0.2 + 0.5 - 1.0 = -0.3)
+  const own = computeSideBattleProjection(fightCost, battle, "attacker", 0, "mu-own");
+  assert.equal(own.contractConfirmed, true);
+  assert.equal(Number(own.profitPerHit.toFixed(2)), -0.3);
 });
 
 test("buildUserscript ruft bootWareraOverlay() auf und erzeugt valides Bundle", () => {

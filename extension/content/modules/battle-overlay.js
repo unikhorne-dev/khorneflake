@@ -42,7 +42,7 @@ export function formatHitProfit(fightCost) {
  * fuer eine konkrete Battle-Seite (attacker | defender) inkl. deren DOM-Bonus (+35% / +20%).
  * Exportiert fuer direkte Unit-Tests.
  */
-export function computeSideBattleProjection(fightCost, battleData, side, bonusPct = 0) {
+export function computeSideBattleProjection(fightCost, battleData, side, bonusPct = 0, playerMuId = null) {
   if (!fightCost?.pass || !fightCost.pass.hits) return null;
 
   const mult = 1 + Math.max(0, Number(bonusPct || 0)) / 100;
@@ -57,7 +57,24 @@ export function computeSideBattleProjection(fightCost, battleData, side, bonusPc
   const sideInfo = battleData?.sides?.[side] || {};
   const bountyPer1k = Number(sideInfo.bounty_per_1k || 0);
   const bountyPool = Number(sideInfo.bounty_pool || 0);
-  const contractPer1k = Number(sideInfo.contract_per_1k || 0);
+
+  // Vertrag zaehlt nur als sichere Einnahme, wenn er fuer die eigene MU laeuft/gewonnen ist.
+  const muId = String(playerMuId || fightCost?.player?.mu || "").trim();
+  const contracts = Array.isArray(sideInfo.contracts) ? sideInfo.contracts : [];
+  let ownContractPer1k = 0;
+  let possibleContractPer1k = Number(sideInfo.contract_per_1k || 0);
+  if (muId && contracts.length > 0) {
+    for (const c of contracts) {
+      if (c?.winner_mu && String(c.winner_mu) === muId && Number(c.per_1k) > ownContractPer1k) {
+        ownContractPer1k = Number(c.per_1k);
+      }
+    }
+  } else if (muId && sideInfo.contract_winner_mu && String(sideInfo.contract_winner_mu) === muId) {
+    ownContractPer1k = possibleContractPer1k;
+  }
+
+  const contractConfirmed = ownContractPer1k > 0;
+  const contractPer1k = contractConfirmed ? ownContractPer1k : possibleContractPer1k;
 
   const costPerHit = Number(fightCost.pass.cost_per_hit || 0);
   const btc = fightCost.pass.btc || {};
@@ -67,7 +84,7 @@ export function computeSideBattleProjection(fightCost, battleData, side, bonusPc
       : 0;
 
   const bountyPerHit = (effectiveDph / 1000) * bountyPer1k;
-  const contractPerHit = (effectiveDph / 1000) * contractPer1k;
+  const contractPerHit = contractConfirmed ? (effectiveDph / 1000) * ownContractPer1k : 0;
   const incomePerHit = bountyPerHit + contractPerHit + lootPerHit;
   const profitPerHit = incomePerHit - costPerHit;
 
@@ -86,6 +103,7 @@ export function computeSideBattleProjection(fightCost, battleData, side, bonusPc
     bountyPer1k,
     bountyPool,
     contractPer1k,
+    contractConfirmed,
     burstBounty,
     burstContract,
     costPerHit,
@@ -456,7 +474,11 @@ export class BattleOverlayModule {
 
         <div class="we-battle-hud__row" style="justify-content:space-between;font-size:11px;color:#cbd5e1;border-top:1px solid rgba(148,163,184,0.16);padding-top:6px;">
           <span>${escapeHtml(tr("Kopfgeld", "Bounty"))}: <strong>${escapeHtml(bountyText)}</strong></span>
-          ${contractText ? `<span>${escapeHtml(tr("Vertrag", "Contract"))}: <strong style="color:#7dd3fc;">${escapeHtml(contractText)}</strong></span>` : ""}
+          ${
+            contractText
+              ? `<span>${escapeHtml(proj.contractConfirmed ? tr("Vertrag", "Contract") : tr("Vertrag (möglich)", "Contract (possible)"))}: <strong style="color:#7dd3fc;">${escapeHtml(contractText)}</strong></span>`
+              : ""
+          }
         </div>
 
         <div class="we-battle-hud__row" style="justify-content:space-between;font-size:10.5px;color:#94a3b8;">

@@ -358,8 +358,8 @@ export function adaptLiveBattle(raw, battleId, baseUrl, bountiesRaw = null, auct
   const winProb = totalPts > 0 ? Math.round((atkPts / totalPts) * 100) : null;
 
   const sides = {
-    attacker: { country: atk, bounty_per_1k: 0, bounty_pool: 0, contract_per_1k: 0 },
-    defender: { country: def, bounty_per_1k: 0, bounty_pool: 0, contract_per_1k: 0 }
+    attacker: { country: atk, bounty_per_1k: 0, bounty_pool: 0, contract_per_1k: 0, contract_winner_mu: null, contracts: [] },
+    defender: { country: def, bounty_per_1k: 0, bounty_pool: 0, contract_per_1k: 0, contract_winner_mu: null, contracts: [] }
   };
 
   const bList = Array.isArray(bountiesRaw) ? bountiesRaw : bountiesRaw?.bounties || [];
@@ -377,7 +377,8 @@ export function adaptLiveBattle(raw, battleId, baseUrl, bountiesRaw = null, auct
   for (const a of aList) {
     const aBattle = typeof a?.battle === "object" ? a.battle?._id : a?.battle;
     if (String(a?.battleId || aBattle || "") !== String(battleId)) continue;
-    let s = a?.side === "attacker" ? "attacker" : a?.side === "defender" ? "defender" : null;
+    const rawSide = a?.forCountrySide || a?.side;
+    let s = rawSide === "attacker" ? "attacker" : rawSide === "defender" ? "defender" : null;
     if (!s) {
       const fc = String(a?.forCountry || a?.country || "");
       if (fc && fc === atkCid) s = "attacker";
@@ -385,7 +386,14 @@ export function adaptLiveBattle(raw, battleId, baseUrl, bountiesRaw = null, auct
     }
     if (!s) continue;
     const cPerK = Number(a.currentPerK ?? a.finalPerK ?? a.perK ?? a.per_k ?? a.rewardPer1k ?? 0);
-    if (cPerK > sides[s].contract_per_1k) sides[s].contract_per_1k = cPerK;
+    const winnerMu = String(a.finalWinner || a.currentWinner || a.winner || "").trim() || null;
+    if (cPerK > 0) {
+      sides[s].contracts.push({ per_1k: cPerK, winner_mu: winnerMu });
+      if (cPerK > sides[s].contract_per_1k) {
+        sides[s].contract_per_1k = cPerK;
+        sides[s].contract_winner_mu = winnerMu;
+      }
+    }
   }
 
   const bestReward = Math.max(
