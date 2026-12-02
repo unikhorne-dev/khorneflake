@@ -102,6 +102,8 @@ export function computeSideBattleProjection(fightCost, battleData, side, bonusPc
     effective24h,
     bountyPer1k,
     bountyPool,
+    bountiesLoaded: battleData?.bounties_loaded !== false,
+    auctionsLoaded: battleData?.auctions_loaded !== false,
     contractPer1k,
     contractConfirmed,
     burstBounty,
@@ -440,7 +442,9 @@ export class BattleOverlayModule {
       const bountyText =
         proj.bountyPer1k > 0
           ? `${proj.bountyPer1k.toFixed(2)} /1k (Burst ~${proj.burstBounty.toFixed(1)} BTC)`
-          : tr("Kein Kopfgeld", "No bounty");
+          : proj.bountiesLoaded
+            ? tr("Kein Kopfgeld", "No bounty")
+            : tr("Kopfgeld nicht geladen", "Bounty unavailable");
       const contractText =
         proj.contractPer1k > 0
           ? `${proj.contractPer1k.toFixed(2)} /1k (Burst ~${proj.burstContract.toFixed(1)} BTC)`

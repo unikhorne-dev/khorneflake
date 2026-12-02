@@ -253,6 +253,7 @@ export function adaptLiveFightCost(raw, userId) {
       income_per_hit: passHits > 0 ? passIncome / passHits : 0,
       profit_total: passProfit,
       cost_total: passCost,
+      cost_per_1k: Number(winPass.cost_per_1k ?? (passDamage > 0 ? (passCost / passDamage) * 1000 : 0)),
       btc: winPass.btc || {}
     },
     day: {
@@ -362,7 +363,8 @@ export function adaptLiveBattle(raw, battleId, baseUrl, bountiesRaw = null, auct
     defender: { country: def, bounty_per_1k: 0, bounty_pool: 0, contract_per_1k: 0, contract_winner_mu: null, contracts: [] }
   };
 
-  const bList = Array.isArray(bountiesRaw) ? bountiesRaw : bountiesRaw?.bounties || [];
+  const bountiesLoaded = Boolean(bountiesRaw && !bountiesRaw.error && (Array.isArray(bountiesRaw) || Array.isArray(bountiesRaw.bounties)));
+  const bList = bountiesLoaded ? (Array.isArray(bountiesRaw) ? bountiesRaw : bountiesRaw.bounties) : [];
   for (const b of bList) {
     if (String(b?.battleId || b?.battle || "") !== String(battleId)) continue;
     const s = b?.side === "attacker" ? "attacker" : b?.side === "defender" ? "defender" : null;
@@ -373,7 +375,8 @@ export function adaptLiveBattle(raw, battleId, baseUrl, bountiesRaw = null, auct
 
   const atkCid = String(raw?.attackerCountryId || "");
   const defCid = String(raw?.defenderCountryId || "");
-  const aList = Array.isArray(auctionsRaw) ? auctionsRaw : auctionsRaw?.auctions || [];
+  const auctionsLoaded = Boolean(auctionsRaw && !auctionsRaw.error && (Array.isArray(auctionsRaw) || Array.isArray(auctionsRaw.auctions)));
+  const aList = auctionsLoaded ? (Array.isArray(auctionsRaw) ? auctionsRaw : auctionsRaw.auctions) : [];
   for (const a of aList) {
     const aBattle = typeof a?.battle === "object" ? a.battle?._id : a?.battle;
     if (String(a?.battleId || aBattle || "") !== String(battleId)) continue;
@@ -416,6 +419,8 @@ export function adaptLiveBattle(raw, battleId, baseUrl, bountiesRaw = null, auct
       round: raw?.currentRoundNumber ?? raw?.round ?? 1
     },
     sides,
+    bounties_loaded: bountiesLoaded,
+    auctions_loaded: auctionsLoaded,
     payout: {
       reward_per_1k_dmg: bestReward,
       efficiency_grade: grade,

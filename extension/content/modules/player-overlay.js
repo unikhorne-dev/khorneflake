@@ -42,8 +42,8 @@ export class PlayerOverlayModule {
 
       const sanctionHtml =
         p.active_sanctions > 0
-          ? `<span class="we-badge we-badge--neg">${escapeHtml(tr("Sanktionen", "Sanctions"))}: ${escapeHtml(p.active_sanctions)}</span>`
-          : `<span class="we-badge we-badge--pos">${escapeHtml(tr("Keine Sanktionen", "No sanctions"))}</span>`;
+          ? `<span class="we-badge we-badge--neg">${escapeHtml(tr("Gesperrt", "Banned"))}</span>`
+          : "";
 
       const bar = document.createElement("div");
       bar.className = "we-bar";
@@ -187,8 +187,8 @@ export class PlayerOverlayModule {
           </div>
         </div>
         <div class="we-hover-card__footer">
-          <span>MU: ${escapeHtml(p.unit_name || "Keine")}</span>
-          <span>${p.active_sanctions > 0 ? `⚠️ ${p.active_sanctions} Sankt.` : "✓ Sauber"}</span>
+          <span>MU: ${escapeHtml(p.unit_name || tr("Keine", "None"))}</span>
+          <span>${p.active_sanctions > 0 ? `⚠️ ${escapeHtml(tr("Gesperrt", "Banned"))}` : ""}</span>
         </div>
       `;
     } catch {

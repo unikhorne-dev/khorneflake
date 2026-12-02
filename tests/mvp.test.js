@@ -782,6 +782,28 @@ test("resolveAuctionBonus uebernimmt Server-Werte unter 30 % unveraendert und ke
   assert.equal(fallback.label, "Annahme: volle Orders +30 %");
 });
 
+test("adaptLiveBattle erkennt Fehler-Payloads mit HTTP 200 bei /api/bounties und /api/auctions", () => {
+  const errBattle = adaptLiveBattle(
+    { attackerCountry: "A", defenderCountry: "B" },
+    "b1",
+    "https://warera.unikhorne.dev",
+    { error: "upstream timeout", bounties: [] },
+    { error: "upstream timeout", auctions: [] }
+  );
+  assert.equal(errBattle.bounties_loaded, false);
+  assert.equal(errBattle.auctions_loaded, false);
+
+  const okBattle = adaptLiveBattle(
+    { attackerCountry: "A", defenderCountry: "B" },
+    "b1",
+    "https://warera.unikhorne.dev",
+    { bounties: [] },
+    { auctions: [] }
+  );
+  assert.equal(okBattle.bounties_loaded, true);
+  assert.equal(okBattle.auctions_loaded, true);
+});
+
 test("buildUserscript ruft bootWareraOverlay() auf und erzeugt valides Bundle", () => {
   const { outPath } = buildUserscript();
   const src = fs.readFileSync(outPath, "utf8");

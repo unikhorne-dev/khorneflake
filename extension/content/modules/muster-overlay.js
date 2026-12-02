@@ -46,12 +46,22 @@ export class MusterOverlayModule {
             <span class="we-metric__label">Sustained 8h</span>
             <span class="we-metric__value">${formatNumber(dmg.sustained_8h)}</span>
           </div>
-          <span class="we-badge we-badge--pos">Wach: ${escapeHtml(r.awake)}/${escapeHtml(data.unit.members_total)}</span>
-          <span class="we-badge we-badge--info">Pill-Ready: ${escapeHtml(r.pill_ready)}</span>
           ${
-            r.low_food > 0
-              ? `<span class="we-badge we-badge--warn">Low Food: ${escapeHtml(r.low_food)}</span>`
-              : `<span class="we-badge we-badge--pos">Food OK</span>`
+            r.awake != null && data.unit.members_total != null
+              ? `<span class="we-badge we-badge--pos">Wach: ${escapeHtml(r.awake)}/${escapeHtml(data.unit.members_total)}</span>`
+              : ""
+          }
+          ${
+            r.pill_ready != null
+              ? `<span class="we-badge we-badge--info">Pill-Ready: ${escapeHtml(r.pill_ready)}</span>`
+              : ""
+          }
+          ${
+            r.low_food != null
+              ? r.low_food > 0
+                ? `<span class="we-badge we-badge--warn">Low Food: ${escapeHtml(r.low_food)}</span>`
+                : `<span class="we-badge we-badge--pos">Food OK</span>`
+              : ""
           }
           ${data.source === "demo" ? `<span class="we-badge we-badge--demo">DEMO</span>` : ""}
         </div>
