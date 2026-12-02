@@ -3,8 +3,92 @@
 
 import { DEFAULT_SETTINGS } from "./shared/config.js";
 import { WareraApiClient } from "./shared/api-client.js";
+import {
+  UPDATE_CHECK_INTERVAL_MS,
+  fetchLatestExtensionInfo,
+  isNewerVersion
+} from "./shared/update-checker.js";
 
 const api = new WareraApiClient();
+let cachedUpdateInfo = null;
+
+function getCurrentVersion() {
+  try {
+    return chrome.runtime.getManifest()?.version || "0.0.0";
+  } catch {
+    return "0.0.0";
+  }
+}
+
+async function applyActionBadge(info) {
+  try {
+    if (!chrome.action?.setBadgeText) return;
+    if (info?.updateAvailable) {
+      await chrome.action.setBadgeText({ text: "NEW" });
+      await chrome.action.setBadgeBackgroundColor({ color: "#ef4444" });
+    } else {
+      await chrome.action.setBadgeText({ text: "" });
+    }
+  } catch {
+    // Ignorieren, falls Browser Action-Badge nicht unterstuetzt
+  }
+}
+
+async function getUpdateStatus(settings, force = false) {
+  const currentVersion = getCurrentVersion();
+  const now = Date.now();
+
+  if (!force && !cachedUpdateInfo) {
+    try {
+      const stored = await chrome.storage.local.get("wareraUpdateInfo");
+      if (stored?.wareraUpdateInfo?.checkedAt) {
+        cachedUpdateInfo = {
+          ...stored.wareraUpdateInfo,
+          currentVersion,
+          updateAvailable: isNewerVersion(currentVersion, stored.wareraUpdateInfo.latestVersion)
+        };
+      }
+    } catch {
+      // ignore storage read error
+    }
+  }
+
+  if (
+    !force &&
+    cachedUpdateInfo &&
+    now - (cachedUpdateInfo.checkedAt || 0) < UPDATE_CHECK_INTERVAL_MS
+  ) {
+    await applyActionBadge(cachedUpdateInfo);
+    return cachedUpdateInfo;
+  }
+
+  try {
+    const info = await fetchLatestExtensionInfo(settings.apiBaseUrl, currentVersion);
+    cachedUpdateInfo = info;
+    await chrome.storage.local.set({ wareraUpdateInfo: info });
+    await applyActionBadge(info);
+    return info;
+  } catch {
+    return (
+      cachedUpdateInfo || {
+        currentVersion,
+        latestVersion: currentVersion,
+        updateAvailable: false,
+        downloadUrl: `${(settings.apiBaseUrl || "https://warera.unikhorne.dev").replace(/\/$/, "")}/extension`,
+        notes: "",
+        checkedAt: 0
+      }
+    );
+  }
+}
+
+// Beim Start und nach Update/Install still auf neue Version pruefen
+chrome.runtime.onInstalled?.addListener(() => {
+  getSettings().then((s) => getUpdateStatus(s, true)).catch(() => {});
+});
+chrome.runtime.onStartup?.addListener(() => {
+  getSettings().then((s) => getUpdateStatus(s, false)).catch(() => {});
+});
 
 async function getSettings() {
   const stored = await chrome.storage.local.get("wareraSettings");
@@ -96,6 +180,11 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
 
       case "GET_LOOT_RADAR": {
         const data = await api.getLootRadar(settings);
+        return { ok: true, data };
+      }
+
+      case "GET_UPDATE_STATUS": {
+        const data = await getUpdateStatus(settings, Boolean(message.force));
         return { ok: true, data };
       }
 

@@ -5,6 +5,7 @@
 import { callBackground } from "../bridge.js";
 import { createShadowHost, escapeHtml, formatNumber } from "../styles.js";
 import { DOM_SELECTORS, detectCurrentPlayerFromDom } from "../../shared/selectors.js";
+import { tr } from "../../shared/i18n.js";
 
 /**
  * Bewertet den Efficiency-Grade fuer die Farbcodierung.
@@ -301,6 +302,22 @@ export class BattleOverlayModule {
       const popover = document.createElement("div");
       popover.className = "we-battle-popover";
       shadow.appendChild(popover);
+
+      // Mobile/Touch-Leiste (auf Desktop per CSS ausgeblendet, auf Touch-Geraeten direkt antippbar)
+      const touchBar = document.createElement("div");
+      touchBar.className = "we-battle-touch-bar";
+      touchBar.innerHTML = `
+        <button type="button" class="we-battle-touch-btn" data-side="defender">🛡 Def</button>
+        <button type="button" class="we-battle-touch-btn" data-side="attacker">⚔ Atk</button>
+      `;
+      touchBar.addEventListener("click", (ev) => {
+        const btn = ev.target?.closest?.("[data-side]");
+        if (!btn) return;
+        const side = btn.getAttribute("data-side");
+        this._toggleTouchSide(side);
+      });
+      shadow.appendChild(touchBar);
+
       document.documentElement.appendChild(host);
       this.host = host;
       this.shadow = shadow;
@@ -328,8 +345,31 @@ export class BattleOverlayModule {
     }
   }
 
+  _toggleTouchSide(side) {
+    const pop = this.shadow?.querySelector(".we-battle-popover");
+    const btns = this.shadow?.querySelectorAll(".we-battle-touch-btn") || [];
+    if (!pop) return;
+
+    if (this.activeSide === side && pop.classList.contains("is-pinned")) {
+      this.activeSide = null;
+      pop.classList.remove("is-visible", "is-pinned");
+      btns.forEach((b) => b.classList.remove("is-active"));
+      return;
+    }
+
+    this.activeSide = side;
+    btns.forEach((b) => b.classList.toggle("is-active", b.getAttribute("data-side") === side));
+    const target = this.cachedTargets.find((t) => t.side === side);
+    this._showPopover({
+      btn: target?.btn || null,
+      side,
+      bonusPct: target?.bonusPct || 0,
+      pinned: true
+    });
+  }
+
   _onPointerMove(ev) {
-    if (document.hidden) return;
+    if (document.hidden || ev.pointerType === "touch") return;
     const x = ev.clientX;
     const y = ev.clientY;
     if (this._moveRaf) return;
@@ -362,7 +402,7 @@ export class BattleOverlayModule {
     });
   }
 
-  _showPopover({ btn, side, bonusPct }) {
+  _showPopover({ btn, side, bonusPct, pinned = false }) {
     const pop = this.shadow?.querySelector(".we-battle-popover");
     if (!pop) return;
 
@@ -372,16 +412,17 @@ export class BattleOverlayModule {
       proj = computeSideBattleProjection(this.fightCost, this.battleData, side, bonusPct);
       this.projections[side] = proj;
     }
-    const sideLabel = side === "defender" ? "VERTEIDIGEN" : "ANGREIFEN";
+    const sideLabel =
+      side === "defender" ? tr("VERTEIDIGEN", "DEFEND") : tr("ANGREIFEN", "ATTACK");
 
     if (!proj) {
-      pop.innerHTML = `<div style="color:#94a3b8;font-size:12px;">Lade Schadenspotenzial fuer ${escapeHtml(sideLabel)}...</div>`;
+      pop.innerHTML = `<div style="color:#94a3b8;font-size:12px;">${escapeHtml(tr(`Lade Schadenspotenzial fuer ${sideLabel}...`, `Loading damage projection for ${sideLabel}...`))}</div>`;
     } else {
       const sign = proj.positive ? "+" : "";
       const bountyText =
         proj.bountyPer1k > 0
           ? `${proj.bountyPer1k.toFixed(2)} /1k (Burst ~${proj.burstBounty.toFixed(1)} BTC)`
-          : "Kein Kopfgeld";
+          : tr("Kein Kopfgeld", "No bounty");
       const contractText =
         proj.contractPer1k > 0
           ? `${proj.contractPer1k.toFixed(2)} /1k (Burst ~${proj.burstContract.toFixed(1)} BTC)`
@@ -400,7 +441,7 @@ export class BattleOverlayModule {
 
         <div class="we-battle-hud__row">
           <div class="we-metric">
-            <span class="we-metric__label">DPH (inkl. Bonus)</span>
+            <span class="we-metric__label">${escapeHtml(tr("DPH (inkl. Bonus)", "DPH (incl. bonus)"))}</span>
             <span class="we-metric__value">${formatNumber(proj.effectiveDph)}</span>
           </div>
           <div class="we-metric">
@@ -408,31 +449,33 @@ export class BattleOverlayModule {
             <span class="we-metric__value">${formatNumber(proj.effectiveBurst)}</span>
           </div>
           <div class="we-metric">
-            <span class="we-metric__label">24h Potenzial</span>
+            <span class="we-metric__label">${escapeHtml(tr("24h Potenzial", "24h Potential"))}</span>
             <span class="we-metric__value">${formatNumber(proj.effective24h)}</span>
           </div>
         </div>
 
         <div class="we-battle-hud__row" style="justify-content:space-between;font-size:11px;color:#cbd5e1;border-top:1px solid rgba(148,163,184,0.16);padding-top:6px;">
-          <span>Kopfgeld: <strong>${escapeHtml(bountyText)}</strong></span>
-          ${contractText ? `<span>Vertrag: <strong style="color:#7dd3fc;">${escapeHtml(contractText)}</strong></span>` : ""}
+          <span>${escapeHtml(tr("Kopfgeld", "Bounty"))}: <strong>${escapeHtml(bountyText)}</strong></span>
+          ${contractText ? `<span>${escapeHtml(tr("Vertrag", "Contract"))}: <strong style="color:#7dd3fc;">${escapeHtml(contractText)}</strong></span>` : ""}
         </div>
 
         <div class="we-battle-hud__row" style="justify-content:space-between;font-size:10.5px;color:#94a3b8;">
-          <span>Erloes ${proj.incomePerHit.toFixed(2)} − Kosten ${proj.costPerHit.toFixed(2)} · ${escapeHtml(this.fightCost?.loadout?.weapon || "–")}</span>
+          <span>${escapeHtml(tr("Erloes", "Income"))} ${proj.incomePerHit.toFixed(2)} − ${escapeHtml(tr("Kosten", "Cost"))} ${proj.costPerHit.toFixed(2)} · ${escapeHtml(this.fightCost?.loadout?.weapon || "–")}</span>
           <span>${escapeHtml(formatCacheAge(this.fightCost?.as_of))}</span>
         </div>
       `;
     }
 
-    const rect = btn.getBoundingClientRect();
-    const popWidth = 372;
-    const popHeight = 175;
-    const left = Math.max(12, Math.min(window.innerWidth - popWidth - 12, rect.left + rect.width / 2 - popWidth / 2));
-    const top = rect.top - popHeight - 10 > 12 ? rect.top - popHeight - 10 : Math.min(window.innerHeight - popHeight - 12, rect.bottom + 10);
-
-    pop.style.left = `${Math.round(left)}px`;
-    pop.style.top = `${Math.round(top)}px`;
+    if (btn && !pinned) {
+      const rect = btn.getBoundingClientRect();
+      const popWidth = 372;
+      const popHeight = 175;
+      const left = Math.max(12, Math.min(window.innerWidth - popWidth - 12, rect.left + rect.width / 2 - popWidth / 2));
+      const top = rect.top - popHeight - 10 > 12 ? rect.top - popHeight - 10 : Math.min(window.innerHeight - popHeight - 12, rect.bottom + 10);
+      pop.style.left = `${Math.round(left)}px`;
+      pop.style.top = `${Math.round(top)}px`;
+    }
+    pop.classList.toggle("is-pinned", Boolean(pinned));
     pop.classList.add("is-visible");
   }
 }

@@ -1,7 +1,8 @@
 // Modul 2: Spielerprofil-Info-Leiste + globale Hover-Cards fuer Spieler-Links
 
 import { callBackground } from "../bridge.js";
-import { createShadowHost, escapeHtml, formatNumber } from "../styles.js";
+import { createShadowHost, escapeHtml, formatNumber, safeHttpsUrl } from "../styles.js";
+import { tr } from "../../shared/i18n.js";
 import {
   DOM_SELECTORS,
   extractPlayerKeyFromElement,
@@ -41,8 +42,8 @@ export class PlayerOverlayModule {
 
       const sanctionHtml =
         p.active_sanctions > 0
-          ? `<span class="we-badge we-badge--neg">Sanktionen: ${escapeHtml(p.active_sanctions)}</span>`
-          : `<span class="we-badge we-badge--pos">Keine Sanktionen</span>`;
+          ? `<span class="we-badge we-badge--neg">${escapeHtml(tr("Sanktionen", "Sanctions"))}: ${escapeHtml(p.active_sanctions)}</span>`
+          : `<span class="we-badge we-badge--pos">${escapeHtml(tr("Keine Sanktionen", "No sanctions"))}</span>`;
 
       const bar = document.createElement("div");
       bar.className = "we-bar";
@@ -58,7 +59,7 @@ export class PlayerOverlayModule {
           ${p.source === "demo" ? `<span class="we-badge we-badge--demo">DEMO</span>` : ""}
         </div>
         <div class="we-bar__group">
-          <a class="we-link" href="${escapeHtml(p.profile_url)}" target="_blank" rel="noopener">Volles Profil →</a>
+          <a class="we-link" href="${escapeHtml(safeHttpsUrl(p.profile_url, "https://warera.unikhorne.dev/player"))}" target="_blank" rel="noopener">${escapeHtml(tr("Volles Profil →", "Full Profile →"))}</a>
         </div>
       `;
 
@@ -128,6 +129,7 @@ export class PlayerOverlayModule {
   }
 
   _onPointerOver(ev) {
+    if (ev.pointerType === "touch") return;
     const target = ev.target?.closest?.(DOM_SELECTORS.playerLinks);
     if (!target) return;
     const key = extractPlayerKeyFromElement(target);

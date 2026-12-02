@@ -15,51 +15,66 @@
         <p class="subtitle">warera.unikhorne.dev Overlay</p>
       </div>
     </div>
-    <span class="version">v0.2.0</span>
+    <span class="version" id="extVersion">v0.2.0</span>
   </header>
 
   <main class="content">
-    <section class="card">
-      <label class="field-label" for="playerName">Eigener Spielername (Fallback fuer /me)</label>
-      <input id="playerName" type="text" placeholder="z.B. Unikhorne" />
+    <section class="card update-banner" id="updateBanner" hidden>
+      <div class="update-banner__head">
+        <strong id="updateTitle">Update verfuegbar</strong>
+        <a id="updateLink" class="update-banner__link" href="https://warera.unikhorne.dev/extension" target="_blank" rel="noopener">Download →</a>
+      </div>
+      <div id="updateNotes" class="update-banner__notes"></div>
+    </section>
 
-      <label class="field-label" for="dataMode" style="margin-top:10px;">Datenmodus</label>
+    <section class="card">
+      <label class="field-label" for="language" data-i18n="langLabel">Sprache / Language</label>
+      <select id="language">
+        <option value="auto" data-i18n="langAuto">Auto (Browser)</option>
+        <option value="de">Deutsch</option>
+        <option value="en">English</option>
+      </select>
+
+      <label class="field-label" for="playerName" style="margin-top:10px;" data-i18n="playerLabel">Eigener Spielername (Fallback fuer /me)</label>
+      <input id="playerName" type="text" placeholder="Optional" />
+
+      <label class="field-label" for="dataMode" style="margin-top:10px;" data-i18n="modeLabel">Datenmodus</label>
       <select id="dataMode">
-        <option value="hybrid">Hybrid (Live + Demo-Fallback)</option>
-        <option value="demo">Demo-Daten (Vorfuehrung)</option>
-        <option value="live">Nur Live-API</option>
+        <option value="hybrid" data-i18n="modeHybrid">Hybrid (Live + Demo-Fallback)</option>
+        <option value="demo" data-i18n="modeDemo">Demo-Daten (Vorfuehrung)</option>
+        <option value="live" data-i18n="modeLive">Nur Live-API</option>
       </select>
     </section>
 
     <section class="card">
-      <div class="section-title">Rollen-Presets</div>
+      <div class="section-title" data-i18n="presetsTitle">Rollen-Presets</div>
       <div class="preset-grid">
-        <button type="button" class="preset-btn" data-preset="all">Alle</button>
-        <button type="button" class="preset-btn" data-preset="soldier">Soldat</button>
-        <button type="button" class="preset-btn" data-preset="trader">Haendler</button>
-        <button type="button" class="preset-btn" data-preset="politician">Politik</button>
+        <button type="button" class="preset-btn" data-preset="all" data-i18n="presetAll">Alle</button>
+        <button type="button" class="preset-btn" data-preset="soldier" data-i18n="presetSoldier">Soldat</button>
+        <button type="button" class="preset-btn" data-preset="trader" data-i18n="presetTrader">Haendler</button>
+        <button type="button" class="preset-btn" data-preset="politician" data-i18n="presetPolitician">Politik</button>
       </div>
     </section>
 
     <section class="card">
-      <div class="section-title">Overlay-Module</div>
-      <label class="toggle"><input type="checkbox" id="mod-meDrawer" /> <span>/me Slide-Over-Drawer (Alt+W)</span></label>
-      <label class="toggle"><input type="checkbox" id="mod-playerOverlay" /> <span>Spielerprofil-Leiste</span></label>
-      <label class="toggle"><input type="checkbox" id="mod-hoverCards" /> <span>Spieler-Hover-Cards</span></label>
-      <label class="toggle"><input type="checkbox" id="mod-craftOverlay" /> <span>Craft-Margen Inline</span></label>
-      <label class="toggle"><input type="checkbox" id="mod-marketOverlay" /> <span>Markt & Case-Valuation</span></label>
-      <label class="toggle"><input type="checkbox" id="mod-scrapOverlay" /> <span>Schrottwert in BTC (Gear)</span></label>
-      <label class="toggle"><input type="checkbox" id="mod-workforceOverlay" /> <span>Workforce-Umverteilung</span></label>
-      <label class="toggle"><input type="checkbox" id="mod-musterOverlay" /> <span>MU-Muster Header</span></label>
-      <label class="toggle"><input type="checkbox" id="mod-battleOverlay" /> <span>Battle: Payout, DMG &amp; +/- pro Hit</span></label>
-      <label class="toggle"><input type="checkbox" id="mod-lootRadarOverlay" /> <span>Loot-Radar in Kampf-Uebersicht</span></label>
+      <div class="section-title" data-i18n="modulesTitle">Overlay-Module</div>
+      <label class="toggle"><input type="checkbox" id="mod-meDrawer" /> <span data-i18n="modMe">/me Slide-Over-Drawer (Alt+W)</span></label>
+      <label class="toggle"><input type="checkbox" id="mod-playerOverlay" /> <span data-i18n="modPlayer">Spielerprofil-Leiste</span></label>
+      <label class="toggle"><input type="checkbox" id="mod-hoverCards" /> <span data-i18n="modHover">Spieler-Hover-Cards</span></label>
+      <label class="toggle"><input type="checkbox" id="mod-craftOverlay" /> <span data-i18n="modCraft">Craft-Margen Inline</span></label>
+      <label class="toggle"><input type="checkbox" id="mod-marketOverlay" /> <span data-i18n="modMarket">Markt &amp; Case-Valuation</span></label>
+      <label class="toggle"><input type="checkbox" id="mod-scrapOverlay" /> <span data-i18n="modScrap">Schrottwert in BTC (Gear)</span></label>
+      <label class="toggle"><input type="checkbox" id="mod-workforceOverlay" /> <span data-i18n="modWorkforce">Workforce-Umverteilung</span></label>
+      <label class="toggle"><input type="checkbox" id="mod-musterOverlay" /> <span data-i18n="modMuster">MU-Muster Header</span></label>
+      <label class="toggle"><input type="checkbox" id="mod-battleOverlay" /> <span data-i18n="modBattle">Battle: Payout, DMG &amp; +/- pro Hit</span></label>
+      <label class="toggle"><input type="checkbox" id="mod-lootRadarOverlay" /> <span data-i18n="modLoot">Loot-Radar in Kampf-Uebersicht</span></label>
       <hr class="divider" />
-      <label class="toggle"><input type="checkbox" id="debugMode" /> <span>Debug-Pill (Route & Modus anzeigen)</span></label>
+      <label class="toggle"><input type="checkbox" id="debugMode" /> <span data-i18n="debugLabel">Debug-Pill (Route &amp; Modus anzeigen)</span></label>
     </section>
 
     <div class="actions">
-      <button id="saveBtn" class="btn btn--primary" type="button">Speichern</button>
-      <button id="clearCacheBtn" class="btn" type="button">Cache leeren</button>
+      <button id="saveBtn" class="btn btn--primary" type="button" data-i18n="saveBtn">Speichern</button>
+      <button id="clearCacheBtn" class="btn" type="button" data-i18n="clearBtn">Cache leeren</button>
     </div>
     <div id="status" class="status" role="status"></div>
   </main>

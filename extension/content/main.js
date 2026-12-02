@@ -3,6 +3,7 @@
 
 import { callBackground } from "./bridge.js";
 import { createShadowHost, escapeHtml } from "./styles.js";
+import { setActiveLang } from "../shared/i18n.js";
 import { matchRoute } from "../shared/selectors.js";
 import { MeDrawerModule } from "./modules/me-drawer.js";
 import { PlayerOverlayModule } from "./modules/player-overlay.js";
@@ -43,6 +44,7 @@ class WareraOverlayController {
     this._started = true;
 
     this.settings = await callBackground({ type: "GET_SETTINGS" });
+    setActiveLang(this.settings?.language || "auto");
     this._applyGlobalModules();
     this._hookHistory();
     this._startMutationObserver();
@@ -52,6 +54,7 @@ class WareraOverlayController {
 
   async reloadSettings() {
     this.settings = await callBackground({ type: "GET_SETTINGS" });
+    setActiveLang(this.settings?.language || "auto");
     this._applyGlobalModules();
     await this.syncRoute(true);
   }
@@ -129,20 +132,27 @@ class WareraOverlayController {
         return;
       }
 
-      // Eigene Overlay-Elemente ignorieren, um Endlosschleifen auszuschliessen
+      // Eigene Overlay-Elemente und reine Text-Ticks (Timer/Chat) ignorieren
       let hasExternalChange = false;
       for (let i = 0; i < mutations.length; i += 1) {
         const mut = mutations[i];
-        if (mut.addedNodes.length === 0) continue;
+        const added = mut.addedNodes;
+        if (!added || added.length === 0) continue;
         const target = mut.target;
         if (target?.nodeType === 1 && target.closest?.("[data-warera-overlay-id]")) continue;
-        hasExternalChange = true;
-        break;
+        for (let j = 0; j < added.length; j += 1) {
+          const node = added[j];
+          if (node.nodeType !== 1) continue;
+          if (node.hasAttribute?.("data-warera-overlay-id")) continue;
+          hasExternalChange = true;
+          break;
+        }
+        if (hasExternalChange) break;
       }
       if (!hasExternalChange) return;
 
       clearTimeout(this._domTimer);
-      this._domTimer = setTimeout(() => this._rescanCurrentRoute(), 450);
+      this._domTimer = setTimeout(() => this._rescanCurrentRoute(), 650);
     });
 
     this.observer.observe(document.body, { childList: true, subtree: true });
@@ -168,9 +178,9 @@ class WareraOverlayController {
       shadow.appendChild(pill);
       document.documentElement.appendChild(host);
       this.debugHost = host;
+      this.debugPill = pill;
     }
-    const pill = this.debugHost.shadowRoot.querySelector("div");
-    pill.innerHTML = `<strong>Khorneflake Debug</strong> · Route: <code>${escapeHtml(route.type)}</code>${
+    this.debugPill.innerHTML = `<strong>Khorneflake Debug</strong> · Route: <code>${escapeHtml(route.type)}</code>${
       route.key ? ` (${escapeHtml(route.key)})` : ""
     } · Mode: <code>${escapeHtml(this.settings.dataMode)}</code>`;
   }

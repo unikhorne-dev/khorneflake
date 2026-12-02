@@ -46,9 +46,17 @@ import {
 } from "../extension/content/modules/auctions-overlay.js";
 import {
   parseCaseOddsFromText,
-  computeCaseLuck
+  computeCaseLuck,
+  classifyRarityFromRgb
 } from "../extension/content/modules/case-odds-overlay.js";
 import { selectBattleLootPills } from "../extension/content/modules/loot-radar-overlay.js";
+import {
+  compareSemver,
+  isNewerVersion,
+  fetchLatestExtensionInfo
+} from "../extension/shared/update-checker.js";
+import { safeHttpsUrl } from "../extension/content/styles.js";
+import { resolveLang, setActiveLang, tr } from "../extension/shared/i18n.js";
 import { buildPackages } from "../scripts/build-packages.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -60,6 +68,17 @@ test("manifest.json ist gueltiges Manifest V3 mit minimalen Permissions", () => 
   assert.equal(manifest.manifest_version, 3);
   assert.deepEqual(manifest.permissions, ["storage"]);
   assert.ok(!manifest.host_permissions.includes("<all_urls>"));
+  assert.equal(manifest.content_security_policy?.extension_pages, "script-src 'self'; object-src 'none'");
+  assert.equal(safeHttpsUrl("https://warera.unikhorne.dev/me"), "https://warera.unikhorne.dev/me");
+  assert.equal(safeHttpsUrl("javascript:alert(1)"), "https://warera.unikhorne.dev");
+  assert.equal(safeHttpsUrl("http://insecure.example"), "https://warera.unikhorne.dev");
+  assert.equal(resolveLang("auto", "de-DE"), "de");
+  assert.equal(resolveLang("auto", "en-US"), "en");
+  assert.equal(resolveLang("en", "de-DE"), "en");
+  setActiveLang("en");
+  assert.equal(tr("Kopfgeld", "Bounty"), "Bounty");
+  setActiveLang("de");
+  assert.equal(tr("Kopfgeld", "Bounty"), "Kopfgeld");
   for (const iconPath of Object.values(manifest.icons)) {
     assert.ok(fs.existsSync(path.join(ROOT, "extension", iconPath)), `Icon fehlt: ${iconPath}`);
   }
@@ -543,6 +562,13 @@ test("parseCaseOddsFromText und computeCaseLuck berechnen Ist vs. Erwartet fuer 
   const legendary = rows.find((r) => r.key === "legendary");
   assert.equal(epic.status, "lucky"); // 53 vs ~45.2
   assert.equal(legendary.status, "unlucky"); // 0 vs ~2.1
+
+  assert.equal(classifyRarityFromRgb(148, 163, 184), "common");
+  assert.equal(classifyRarityFromRgb(74, 222, 128), "uncommon");
+  assert.equal(classifyRarityFromRgb(96, 165, 250), "rare");
+  assert.equal(classifyRarityFromRgb(192, 132, 252), "epic");
+  assert.equal(classifyRarityFromRgb(251, 191, 36), "legendary");
+  assert.equal(classifyRarityFromRgb(248, 113, 113), "mythic");
 });
 
 test("adaptLiveContracts und matchContractRow matchen Allianz-, SR- und Full-Order-Boni exakt", () => {
@@ -613,6 +639,33 @@ test("adaptLiveLootRadar und selectBattleLootPills aggregieren guenstigsten DMG 
   );
 });
 
+test("update-checker vergleicht SemVer sauber und erkennt neue Versionen von /extension/latest.json", async () => {
+  assert.equal(compareSemver("0.3.0", "0.2.0"), 1);
+  assert.equal(compareSemver("v0.2.0", "0.2.0"), 0);
+  assert.equal(compareSemver("0.2.0", "0.10.0"), -1);
+  assert.equal(isNewerVersion("0.2.0", "0.2.1"), true);
+  assert.equal(isNewerVersion("0.2.0", "0.2.0"), false);
+
+  const info = await fetchLatestExtensionInfo(
+    "https://warera.unikhorne.dev",
+    "0.2.0",
+    async (url) => {
+      assert.equal(url, "https://warera.unikhorne.dev/api/extension/latest");
+      return {
+        ok: true,
+        json: async () => ({
+          version: "0.3.0",
+          download_url: "https://warera.unikhorne.dev/extension",
+          notes: "Loot-Radar + Update-Checker"
+        })
+      };
+    }
+  );
+  assert.equal(info.updateAvailable, true);
+  assert.equal(info.latestVersion, "0.3.0");
+  assert.equal(info.downloadUrl, "https://warera.unikhorne.dev/extension");
+});
+
 test("buildPackages erzeugt valide Chrome- und Firefox-Pakete in dist/", () => {
   const { chromeDir, firefoxDir } = buildPackages();
   const chromeManifest = JSON.parse(fs.readFileSync(path.join(chromeDir, "manifest.json"), "utf8"));
@@ -621,4 +674,5 @@ test("buildPackages erzeugt valide Chrome- und Firefox-Pakete in dist/", () => {
   assert.equal(chromeManifest.background.service_worker, "background.js");
   assert.deepEqual(ffManifest.background.scripts, ["background.js"]);
   assert.equal(ffManifest.browser_specific_settings.gecko.id, "khorneflake@unikhorne.dev");
+  assert.equal(ffManifest.browser_specific_settings.gecko_android.strict_min_version, "120.0");
 });

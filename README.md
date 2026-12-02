@@ -11,9 +11,11 @@ Read-only browser extension (Manifest V3 for **Chrome, Opera GX, Edge, Brave & F
 - **Workforce Redistribution:** Employee move suggestions inside the Workforce dialog (`/api/wirtschaft/moves`).
 - **Global `/me` Drawer (`Alt+W`), Player Hover-Cards, Profile Intel & MU Muster Header.**
 
-## Fair Play & Privacy
+## Fair Play, Security & Privacy
 - **Strictly read-only:** Never automates clicks, trades, crafting, or gameplay.
-- **Zero cookies / zero API keys:** Never reads War Era session cookies or auth tokens; only fetches public statistics from `warera.unikhorne.dev`.
+- **Zero cookies / zero API keys:** Never reads War Era session cookies, auth tokens, or game `localStorage`; only fetches public read-only JSON endpoints from `warera.unikhorne.dev`.
+- **Hardened MV3 architecture:** Minimal permissions (`storage` only), explicit `content_security_policy` (`script-src 'self'; object-src 'none'`), `closed` Shadow DOM isolation for panels, HTML escaping (`escapeHtml`), strict `https://` URL validation (`safeHttpsUrl`), and **zero external runtime dependencies**.
+- **Self-hosted downloads & Firefox Android:** Available at [warera.unikhorne.dev/extension](https://warera.unikhorne.dev/extension) (Mozilla-signed `.xpi` for Firefox Desktop & Android + `.zip` for Chromium browsers).
 - See [PRIVACY.md](PRIVACY.md) for details.
 
 ## Development & Packaging

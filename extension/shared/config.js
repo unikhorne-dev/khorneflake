@@ -1,7 +1,7 @@
 // Zentrale Defaults, Rollen-Presets & Cache-TTLs fuer WarEra Tools Overlay
 
 export const API_BASE_URL = "https://warera.unikhorne.dev";
-export const EXT_VERSION = "0.2.0";
+export const EXT_VERSION = "0.2.5";
 
 export const ROLE_PRESETS = {
   all: {
@@ -71,7 +71,8 @@ export const DEFAULT_SETTINGS = {
   // 'demo'   = immer lokale Demo-Daten (ideal fuer Vorfuehrung ohne Backend-Deploy)
   // 'live'   = nur echte Daten von warera.unikhorne.dev
   dataMode: "hybrid",
-  playerName: "Unikhorne",
+  language: "auto",
+  playerName: "",
   debugMode: false,
   modules: { ...ROLE_PRESETS.all.modules },
   apiBaseUrl: API_BASE_URL

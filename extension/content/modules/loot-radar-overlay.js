@@ -3,7 +3,8 @@
 // (z.B. Lila 30k, Blau 10k, Gruen 6k) aus GET /api/loot (0 Spiel-Requests, 100% read-only).
 
 import { callBackground } from "../bridge.js";
-import { createShadowHost, escapeHtml, formatNumber, pruneDisconnected } from "../styles.js";
+import { escapeHtml, formatNumber, pruneDisconnected } from "../styles.js";
+import { tr } from "../../shared/i18n.js";
 
 export const LOOT_TIERS = {
   6: { label: "Mythic", color: "#f87171", bg: "rgba(239,68,68,0.2)", border: "rgba(239,68,68,0.5)", cheapMax: 1_000_000 },
@@ -83,7 +84,7 @@ export class LootRadarOverlayModule {
       const tierMap = byBattle[battleId];
       if (!tierMap) continue;
 
-      const pills = selectBattleLootPills(tierMap, 3);
+      const pills = selectBattleLootPills(tierMap, 5);
       if (pills.length === 0) continue;
 
       // Passenden Karten-Container rund um den Battle-Link finden
@@ -93,47 +94,56 @@ export class LootRadarOverlayModule {
         const pr = link.parentElement.getBoundingClientRect();
         if (pr.width >= 180 && pr.height <= 260) card = link.parentElement;
       }
-      if (!card || card.getAttribute("data-warera-loot-enhanced") === "1") continue;
+      if (!card || card.hasAttribute("data-warera-loot-enhanced")) continue;
 
       const rect = card.getBoundingClientRect();
-      if (rect.width < 140 || rect.height < 36) continue;
+      if (rect.width < 130 || rect.height < 36) continue;
 
-      const { host, shadow } = createShadowHost(`loot-${battleId}`);
       if (getComputedStyle(card).position === "static") {
         card.style.position = "relative";
       }
-      host.style.cssText =
-        "position:absolute;top:6px;right:8px;z-index:5;pointer-events:auto;";
+
+      const isNarrowCard = rect.width < 260;
+      const shownPills = isNarrowCard ? selectBattleLootPills(tierMap, 3) : pills;
 
       const tooltip = Object.values(tierMap)
         .sort((a, b) => b.tier - a.tier)
         .map((it) => {
           const meta = LOOT_TIERS[it.tier];
-          const poolLabel = it.pool === "round" ? "Runde" : "Schlacht";
+          const poolLabel = it.pool === "round" ? tr("Runde", "Round") : tr("Schlacht", "Battle");
           const priceStr = it.price > 0 ? ` (~${it.price.toFixed(1)} BTC)` : "";
           return `${meta?.label || it.tier} ${it.code} (${poolLabel}): ${formatNumber(it.need)} DMG${priceStr}`;
         })
         .join(" | ");
 
+      // Strikt per left+right+overflow:hidden in die eigene Karte eingespannt ->
+      // kein vertikales Quetschen in Flex-Containern und kein Ueberlaufen in Nachbarkarten!
+      const wrap = document.createElement("div");
+      wrap.setAttribute("data-warera-overlay-id", `loot-${battleId}`);
+      wrap.style.cssText =
+        "position:absolute;top:3px;left:4px;right:4px;z-index:5;pointer-events:none;display:flex;justify-content:flex-end;overflow:hidden;";
+
       const bar = document.createElement("div");
       bar.style.cssText =
-        "display:inline-flex;align-items:center;gap:4px;padding:2px 5px;border-radius:7px;background:rgba(11,17,32,0.92);border:1px solid rgba(148,163,184,0.28);";
+        "pointer-events:auto;display:inline-flex;flex-wrap:nowrap;align-items:center;gap:2px;max-width:100%;overflow:hidden;padding:1.5px 4px;border-radius:7px;background:rgba(11,17,32,0.92);border:1px solid rgba(148,163,184,0.28);font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Inter,sans-serif;";
       bar.title = tooltip;
-      bar.innerHTML = pills
+      const fontSize = isNarrowCard ? "8.5px" : "9.5px";
+      const pad = isNarrowCard ? "1px 3px" : "1px 4px";
+      bar.innerHTML = shownPills
         .map(
           (p) => `
-          <span style="display:inline-flex;align-items:center;gap:3px;padding:1px 5px;border-radius:999px;font-size:10px;font-weight:700;background:${p.meta.bg};border:1px solid ${p.meta.border};color:${p.meta.color};white-space:nowrap;">
-            <span style="width:6px;height:6px;border-radius:50%;background:${p.meta.color};display:inline-block;"></span>
+          <span style="display:inline-flex;align-items:center;gap:2px;padding:${pad};border-radius:999px;font-size:${fontSize};font-weight:700;background:${p.meta.bg};border:1px solid ${p.meta.border};color:${p.meta.color};white-space:nowrap;flex-shrink:0;">
+            <span style="width:4.5px;height:4.5px;border-radius:50%;background:${p.meta.color};display:inline-block;"></span>
             ${escapeHtml(formatNumber(p.need))}
           </span>
         `
         )
         .join("");
 
-      shadow.appendChild(bar);
+      wrap.appendChild(bar);
       card.setAttribute("data-warera-loot-enhanced", "1");
-      card.appendChild(host);
-      this.mountedHosts.push(host);
+      card.appendChild(wrap);
+      this.mountedHosts.push(wrap);
     }
   }
 }

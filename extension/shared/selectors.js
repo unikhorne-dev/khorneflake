@@ -159,7 +159,8 @@ export function detectCurrentPlayerFromDom(doc) {
     if (m) id = decodeURIComponent(m[1]);
   }
 
-  const avatar = doc.querySelector(DOM_SELECTORS.loggedInAvatarImg);
+  const avatars = doc.querySelectorAll ? [...doc.querySelectorAll(DOM_SELECTORS.loggedInAvatarImg)] : [doc.querySelector(DOM_SELECTORS.loggedInAvatarImg)].filter(Boolean);
+  const avatar = avatars.find((el) => !el.closest?.('div[role="dialog"]')) || avatars[0] || null;
   if (avatar) {
     const alt = avatar.getAttribute("alt") || "";
     const stripped = alt.replace(/\s+avatar$/i, "").trim();

@@ -12,6 +12,7 @@ npm-debug.log*
 # Secrets, Schluessel & lokale Umgebung (nie einchecken!)
 .env
 .env.*
+!.env.local.example
 *.pem
 *.key
 *.p12

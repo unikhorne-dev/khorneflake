@@ -129,7 +129,23 @@ export class CraftOverlayModule {
   }
 
   _detectDialogRarity(dialog) {
-    const textLower = (dialog?.textContent || "").toLowerCase();
+    if (!dialog) return null;
+    // 1) Zuverlaessigste Quelle: Tier-Ziffer der angezeigten Ruestungs-Icons (z.B. chest5/boots5 -> legendary)
+    const TIER_TO_RARITY = ["common", "uncommon", "rare", "epic", "legendary", "mythic"];
+    const imgs = dialog.querySelectorAll('img[src*="/images/itemsv2/"][alt]');
+    for (const img of imgs) {
+      const code = normalizeItemKey(img.getAttribute("alt") || "");
+      const m = code.match(/^(?:helmet|chest|pants|gloves|boots)([1-6])$/);
+      if (m) return TIER_TO_RARITY[Number(m[1]) - 1];
+    }
+    // 2) Fallback: Alleinstehende Ueberschrift (z.B. "Legendary") ueber den Item-Kacheln
+    const headings = dialog.querySelectorAll("h1, h2, h3, h4, p, div, span");
+    for (const el of headings) {
+      if (el.children.length > 0) continue;
+      const t = (el.textContent || "").trim().toLowerCase();
+      if (RARITIES.includes(t) && !el.closest("button")) return t;
+    }
+    const textLower = (dialog.textContent || "").toLowerCase();
     return RARITIES.find((r) => textLower.includes(r)) || null;
   }
 

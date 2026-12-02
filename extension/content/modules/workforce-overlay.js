@@ -4,6 +4,7 @@
 import { callBackground } from "../bridge.js";
 import { createShadowHost, escapeHtml } from "../styles.js";
 import { DOM_SELECTORS, detectCurrentPlayerFromDom } from "../../shared/selectors.js";
+import { tr } from "../../shared/i18n.js";
 
 function isWorkforceDialog(dialog) {
   if (!dialog) return false;
@@ -43,7 +44,9 @@ export class WorkforceOverlayModule {
     this.clear();
 
     const detected = detectCurrentPlayerFromDom(document);
-    const playerQuery = detected.name || detected.id || settings?.playerName || "";
+    // Immer zuerst die eindeutige 24-Hex-ID aus dem eigenen Inventar-Link verwenden!
+    const playerQuery = detected.id || detected.name || settings?.playerName || "";
+    const displayLabel = detected.name || settings?.playerName || "dich";
     if (!playerQuery) return;
 
     const { host, shadow } = createShadowHost("workforce-moves");
@@ -54,7 +57,7 @@ export class WorkforceOverlayModule {
     card.className = "we-card";
     card.style.cssText =
       "margin:10px 12px 6px;border-color:rgba(245,158,11,0.45);border-left:4px solid #f59e0b;";
-    card.innerHTML = `<div class="we-card__title">Khorneflake · Mitarbeiter-Umverteilung</div><div style="font-size:12px;color:#94a3b8;">Berechne optimale Besetzung fuer ${escapeHtml(playerQuery)}...</div>`;
+    card.innerHTML = `<div class="we-card__title">${escapeHtml(tr("Khorneflake · Mitarbeiter-Umverteilung", "Khorneflake · Workforce Redistribution"))}</div><div style="font-size:12px;color:#94a3b8;">${escapeHtml(tr(`Berechne optimale Besetzung fuer ${displayLabel}...`, `Calculating optimal placement for ${displayLabel}...`))}</div>`;
     shadow.appendChild(card);
 
     // Direkt ueber dem SCHLIESSEN-Button (oder am Ende des Dialogs) einhaengen
@@ -71,7 +74,7 @@ export class WorkforceOverlayModule {
       const data = await callBackground({ type: "GET_WORKFORCE_MOVES", playerQuery });
       if (!dialog.contains(host)) return;
 
-      const moves = data?.moves || [];
+      const moves = (data?.moves || []).filter((mv) => Number(mv?.value_day || 0) >= 0.01);
       const gainDay = Number(data?.gain_day || 0);
       const gainHorizon = Number(data?.gain_horizon || 0);
 
@@ -92,11 +95,11 @@ export class WorkforceOverlayModule {
             `
               )
               .join("")
-          : `<div style="font-size:12px;color:#6ee7b7;">✓ Deine aktuelle Mitarbeiter-Verteilung ist bereits optimal.</div>`;
+          : `<div style="font-size:12px;color:#6ee7b7;">${escapeHtml(tr("✓ Deine aktuelle Mitarbeiter-Verteilung ist bereits optimal.", "✓ Your current employee assignment is already optimal."))}</div>`;
 
       card.innerHTML = `
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;">
-          <span class="we-bar__brand">Mitarbeiter-Umverteilung</span>
+          <span class="we-bar__brand">${escapeHtml(tr("Mitarbeiter-Umverteilung", "Workforce Redistribution"))}</span>
           <div style="display:flex;align-items:center;gap:6px;">
             ${
               gainDay > 0

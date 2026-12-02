@@ -40,7 +40,11 @@ export function buildPackages() {
   ffManifest.browser_specific_settings = {
     gecko: {
       id: "khorneflake@unikhorne.dev",
-      strict_min_version: "121.0"
+      strict_min_version: "121.0",
+      update_url: "https://warera.unikhorne.dev/static/extension/firefox-updates.json"
+    },
+    gecko_android: {
+      strict_min_version: "120.0"
     }
   };
   ffManifest.background = {

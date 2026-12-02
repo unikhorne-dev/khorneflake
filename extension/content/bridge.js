@@ -2,23 +2,32 @@
 // In der Browser-Extension geht alles ueber chrome.runtime.sendMessage (Background Service Worker).
 // In der lokalen Demo-Sandbox (ohne Extension-Kontext) wird direkt der WareraApiClient genutzt.
 
-import { DEFAULT_SETTINGS } from "../shared/config.js";
+import { DEFAULT_SETTINGS, EXT_VERSION } from "../shared/config.js";
 import { WareraApiClient } from "../shared/api-client.js";
+import { fetchLatestExtensionInfo } from "../shared/update-checker.js";
 
 const LOCAL_STORAGE_KEY = "warera_overlay_demo_settings";
+const USERSCRIPT_STORAGE_KEY = "khorneflake_userscript_settings";
 let localClient = null;
+let cachedUserscriptUpdate = null;
 
 function isExtensionContext() {
   return typeof chrome !== "undefined" && Boolean(chrome.runtime?.sendMessage);
 }
 
+function isUserscriptMode() {
+  return Boolean(globalThis.__KHORNEFLAKE_USERSCRIPT__);
+}
+
 function getLocalSettings() {
+  const defaultMode = isUserscriptMode() ? "live" : "demo";
+  const storageKey = isUserscriptMode() ? USERSCRIPT_STORAGE_KEY : LOCAL_STORAGE_KEY;
   try {
-    const raw = localStorage.getItem(LOCAL_STORAGE_KEY);
+    const raw = localStorage.getItem(storageKey);
     const saved = raw ? JSON.parse(raw) : {};
     return {
       ...DEFAULT_SETTINGS,
-      dataMode: "demo",
+      dataMode: defaultMode,
       ...saved,
       modules: {
         ...DEFAULT_SETTINGS.modules,
@@ -26,11 +35,12 @@ function getLocalSettings() {
       }
     };
   } catch {
-    return { ...DEFAULT_SETTINGS, dataMode: "demo" };
+    return { ...DEFAULT_SETTINGS, dataMode: defaultMode };
   }
 }
 
 function saveLocalSettings(partial) {
+  const storageKey = isUserscriptMode() ? USERSCRIPT_STORAGE_KEY : LOCAL_STORAGE_KEY;
   const current = getLocalSettings();
   const next = {
     ...current,
@@ -41,7 +51,7 @@ function saveLocalSettings(partial) {
     }
   };
   try {
-    localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(next));
+    localStorage.setItem(storageKey, JSON.stringify(next));
   } catch {
     // ignore storage quota issues in sandbox
   }
@@ -89,6 +99,20 @@ export async function callBackground(message) {
       return localClient.getPlayerContracts(message.userId, settings);
     case "GET_LOOT_RADAR":
       return localClient.getLootRadar(settings);
+    case "GET_UPDATE_STATUS": {
+      if (!isUserscriptMode()) return { updateAvailable: false };
+      if (!cachedUserscriptUpdate || Date.now() - cachedUserscriptUpdate.checkedAt > 6 * 60 * 60 * 1000) {
+        try {
+          cachedUserscriptUpdate = await fetchLatestExtensionInfo(
+            settings.apiBaseUrl,
+            globalThis.__KHORNEFLAKE_VERSION__ || EXT_VERSION
+          );
+        } catch {
+          return { updateAvailable: false };
+        }
+      }
+      return cachedUserscriptUpdate;
+    }
     default:
       throw new Error(`Unbekannter Nachrichtentyp: ${message?.type}`);
   }

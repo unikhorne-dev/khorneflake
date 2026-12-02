@@ -1,8 +1,11 @@
 {
   "manifest_version": 3,
   "name": "Khorneflake",
-  "version": "0.2.0",
+  "version": "0.2.5",
   "description": "Khorneflake — WarEra Tools Overlay (warera.unikhorne.dev) fuer app.warera.io: /me-Drawer, Spieler-Profile & Hover-Cards, Craft-Margen, Markt/Cases, MU-Muster und Battle-Payouts.",
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'none'"
+  },
   "permissions": [
     "storage"
   ],

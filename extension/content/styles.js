@@ -124,6 +124,61 @@ export const OVERLAY_CSS = `
   opacity: 1;
   transform: translateY(0);
 }
+.we-battle-popover.is-pinned {
+  pointer-events: auto;
+}
+.we-battle-touch-bar {
+  display: none;
+  position: fixed;
+  left: 10px;
+  bottom: 74px;
+  z-index: 2147483644;
+  gap: 6px;
+  padding: 4px 6px;
+  border-radius: 999px;
+  background: rgba(11, 17, 32, 0.94);
+  border: 1px solid rgba(245, 158, 11, 0.55);
+  box-shadow: 0 8px 22px rgba(2, 6, 23, 0.65);
+  pointer-events: auto;
+}
+.we-battle-touch-btn {
+  appearance: none;
+  border: 1px solid rgba(148, 163, 184, 0.32);
+  background: #1e293b;
+  color: #f8fafc;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 4px 9px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+.we-battle-touch-btn.is-active {
+  background: rgba(245, 158, 11, 0.24);
+  border-color: rgba(245, 158, 11, 0.7);
+  color: #fde68a;
+}
+@media (hover: none), (max-width: 720px) {
+  .we-battle-touch-bar {
+    display: inline-flex;
+    align-items: center;
+  }
+  .we-battle-popover {
+    width: calc(100vw - 20px);
+    left: 10px !important;
+    bottom: 120px !important;
+    top: auto !important;
+  }
+  .we-drawer {
+    width: min(340px, 92vw);
+  }
+  .we-drawer-trigger {
+    top: auto !important;
+    bottom: 124px !important;
+    height: auto !important;
+    padding: 7px 6px !important;
+    transform: none !important;
+  }
+}
 
 /* --- Floating Battle HUD Overlay --- */
 .we-battle-hud {
@@ -484,7 +539,7 @@ function getSharedStyleSheet() {
 export function createShadowHost(id, tag = "div") {
   const host = document.createElement(tag);
   host.dataset.wareraOverlayId = id;
-  const shadow = host.attachShadow({ mode: "open" });
+  const shadow = host.attachShadow({ mode: "closed" });
   const sheet = getSharedStyleSheet();
   if (sheet && Array.isArray(shadow.adoptedStyleSheets)) {
     shadow.adoptedStyleSheets = [sheet];
@@ -515,6 +570,15 @@ export function escapeHtml(str) {
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&#39;");
+}
+
+/**
+ * Laesst ausschliesslich https://-URLs zu (verhindert javascript:/data:-Links aus externen Antworten).
+ */
+export function safeHttpsUrl(rawUrl, fallback = "https://warera.unikhorne.dev") {
+  const s = String(rawUrl || "").trim();
+  if (/^https:\/\/[^\s"'<>]+$/i.test(s)) return s;
+  return fallback;
 }
 
 export function formatNumber(num) {

@@ -5,6 +5,7 @@
 
 import { createShadowHost, escapeHtml } from "../styles.js";
 import { DOM_SELECTORS } from "../../shared/selectors.js";
+import { tr } from "../../shared/i18n.js";
 
 const RARITY_ORDER = [
   { key: "common", label: "Common", color: "#94a3b8", higherIsLucky: false },
@@ -71,7 +72,49 @@ function isCaseOpenDialog(dialog) {
 }
 
 /**
- * Extrahiert Gesamtzahl geoeffneter Kisten und die einzelnen Zaehler (Common -> Mythic) aus dem Dialog.
+ * Ordnet eine RGB-Farbe (vom farbigen Punkt neben dem Kisten-Zaehler im Spiel)
+ * eindeutig der passenden Seltenheit zu (weil War Era Seltenheiten mit 0 ausblendet!).
+ * Exportiert fuer direkte Unit-Tests.
+ */
+export function classifyRarityFromRgb(r, g, b) {
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const sat = max - min;
+  if (sat < 45) return "common";
+  if (g >= r + 25 && g >= b + 15) return "uncommon";
+  if (b >= g + 20 && r >= g + 20) return "epic";
+  if (b >= r + 45 && b >= g) return "rare";
+  if (r >= b + 45 && g >= b + 35 && r - g < 85) return "legendary";
+  if (r >= g + 40 && r >= b + 40) return "mythic";
+  return null;
+}
+
+function parseRgbString(cssColor) {
+  const m = String(cssColor || "").match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)(?:\s*,\s*([\d.]+))?\s*\)/i);
+  if (!m) return null;
+  if (m[4] != null && Number(m[4]) === 0) return null;
+  return [Number(m[1]), Number(m[2]), Number(m[3])];
+}
+
+function detectRarityFromElement(el) {
+  if (!el || typeof getComputedStyle !== "function") return null;
+  const candidates = [el, ...el.querySelectorAll("*")];
+  for (const node of candidates) {
+    const cs = getComputedStyle(node);
+    for (const prop of [cs.backgroundColor, cs.color, cs.borderColor]) {
+      const rgb = parseRgbString(prop);
+      if (!rgb) continue;
+      if (rgb[0] < 45 && rgb[1] < 45 && rgb[2] < 45) continue;
+      const rarity = classifyRarityFromRgb(rgb[0], rgb[1], rgb[2]);
+      if (rarity) return rarity;
+    }
+  }
+  return null;
+}
+
+/**
+ * Extrahiert Gesamtzahl geoeffneter Kisten, Kisten-Bezeichnung und die einzelnen
+ * Seltenheits-Zaehler (anhand ihrer Punkt-Farbe im DOM!) aus dem Dialog.
  */
 function parseCaseCountsFromDialog(dialog) {
   const text = (dialog?.textContent || "").replace(/\s+/g, " ");
@@ -80,27 +123,76 @@ function parseCaseCountsFromDialog(dialog) {
   const total = Number(totalMatch[1].replace(/[.,\s]/g, ""));
   if (!Number.isFinite(total) || total <= 0) return null;
 
-  // Finde die Zeile direkt nach "Geoeffnete Kisten insgesamt"
-  const afterIdx = text.search(/(?:Geöffnete Kisten insgesamt|Opened cases in total|Total cases opened)/i);
-  const tail = afterIdx >= 0 ? text.slice(afterIdx) : text;
-  // Stoppe vor dem "ÖFFNEN" / "OPEN" Button
-  const beforeBtn = tail.split(/(?:ÖFFNEN|OPEN|SCHLIESSEN|CLOSE)/i)[0] || tail;
-  const nums = (beforeBtn.match(/\b\d+\b/g) || []).map(Number);
+  const actualCounts = {
+    common: 0,
+    uncommon: 0,
+    rare: 0,
+    epic: 0,
+    legendary: 0,
+    mythic: 0
+  };
 
-  // Zuordnung von Common (Index 0) aufwaerts; fehlende hoehere Seltenheiten sind 0
-  const actualCounts = {};
-  for (let i = 0; i < RARITY_ORDER.length; i += 1) {
-    actualCounts[RARITY_ORDER[i].key] = nums[i] ?? 0;
+  // Finde den Block rund um "Geöffnete Kisten insgesamt"
+  const openedLabelEl = [...dialog.querySelectorAll("*")].find((el) => {
+    if (el.children.length > 2) return false;
+    const t = (el.textContent || "").trim();
+    return /^(?:\d[\d.,\s]*)?\s*(?:Geöffnete Kisten|Opened cases|Cases opened)/i.test(t);
+  });
+
+  // Lese die farbigen Einzel-Zaehler (z.B. ●13 ●16 ●9 ●8 ●1) ueber ihre RGB-Farbe aus
+  let matchedByColor = 0;
+  const searchRoot = openedLabelEl?.parentElement?.parentElement || openedLabelEl?.parentElement || dialog;
+  const items = [...searchRoot.querySelectorAll("*")].filter((el) => {
+    if (el.closest?.("[data-warera-overlay-id]")) return false;
+    if (el.closest?.("button")) return false;
+    const t = (el.textContent || "").trim();
+    if (!/^\d{1,6}$/.test(t)) return false;
+    return el.parentElement && el.parentElement.children.length <= 3;
+  });
+
+  const seenContainers = new Set();
+  for (const numEl of items) {
+    const val = Number((numEl.textContent || "").trim());
+    if (!Number.isFinite(val)) continue;
+    if (val === total && /geöffnete kisten|opened cases|cases opened/i.test(numEl.parentElement?.textContent || "")) {
+      continue;
+    }
+    const chip = numEl.parentElement;
+    if (!chip || seenContainers.has(chip)) continue;
+    seenContainers.add(chip);
+
+    const rarity = detectRarityFromElement(chip) || detectRarityFromElement(numEl);
+    if (rarity) {
+      actualCounts[rarity] = val;
+      matchedByColor += 1;
+    }
   }
 
-  return { total, actualCounts };
+  if (matchedByColor === 0) {
+    const afterIdx = text.search(/(?:Geöffnete Kisten insgesamt|Opened cases in total|Total cases opened)/i);
+    const tail = afterIdx >= 0 ? text.slice(afterIdx) : text;
+    const beforeBtn = tail.split(/(?:ÖFFNEN|OPEN|SCHLIESSEN|CLOSE)/i)[0] || tail;
+    const nums = (beforeBtn.match(/\b\d+\b/g) || []).map(Number);
+    for (let i = 0; i < RARITY_ORDER.length; i += 1) {
+      actualCounts[RARITY_ORDER[i].key] = nums[i] ?? 0;
+    }
+  }
+
+  const caseSubtitle =
+    [...dialog.querySelectorAll("p, span, div, h2, h3")]
+      .map((el) => (el.children.length === 0 ? (el.textContent || "").trim() : ""))
+      .find((t) => t.length >= 6 && t.length <= 60 && /(?:zufällig|random|kiste|case|werkzeug|tool|ausrüstung|equipment)/i.test(t)) ||
+    "";
+
+  return { total, actualCounts, caseSubtitle };
 }
 
 export class CaseOddsOverlayModule {
   constructor() {
     this.host = null;
+    this.box = null;
     this.lastDialog = null;
-    this.lastTotal = -1;
+    this.lastSignature = "";
   }
 
   clear() {
@@ -108,8 +200,9 @@ export class CaseOddsOverlayModule {
       this.host.remove();
       this.host = null;
     }
+    this.box = null;
     this.lastDialog = null;
-    this.lastTotal = -1;
+    this.lastSignature = "";
   }
 
   render() {
@@ -122,11 +215,12 @@ export class CaseOddsOverlayModule {
     const parsed = parseCaseCountsFromDialog(dialog);
     if (!parsed) return;
 
-    if (this.host && this.lastDialog === dialog && dialog.contains(this.host) && this.lastTotal === parsed.total) {
+    const odds = parseCaseOddsFromText(dialog.textContent || "");
+    const sig = `${parsed.total}|${JSON.stringify(odds)}|${JSON.stringify(parsed.actualCounts)}`;
+    if (this.host && this.lastDialog === dialog && dialog.contains(this.host) && this.lastSignature === sig) {
       return;
     }
 
-    const odds = parseCaseOddsFromText(dialog.textContent || "");
     const rows = computeCaseLuck(parsed.total, odds, parsed.actualCounts);
     if (rows.length === 0) return;
 
@@ -149,11 +243,12 @@ export class CaseOddsOverlayModule {
       }
 
       this.host = host;
+      this.box = box;
       this.lastDialog = dialog;
     }
 
-    this.lastTotal = parsed.total;
-    const box = this.host.shadowRoot.querySelector(".we-card");
+    this.lastSignature = sig;
+    const box = this.box;
     const pillsHtml = rows
       .map((r) => {
         const expText = r.expected >= 10 ? Math.round(r.expected).toString() : r.expected.toFixed(1);
@@ -175,10 +270,14 @@ export class CaseOddsOverlayModule {
       })
       .join("");
 
+    const titleText = parsed.caseSubtitle
+      ? `${tr("Kisten-Bilanz", "Case Luck")} · ${parsed.caseSubtitle}`
+      : tr("Kisten-Bilanz vs. Lootchance", "Case Luck vs. Odds");
+
     box.innerHTML = `
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
-        <span class="we-bar__brand">Kisten-Bilanz vs. Lootchance</span>
-        <span style="font-size:10.5px;color:#94a3b8;">${escapeHtml(parsed.total)} Kisten · Ist / Erwartet</span>
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;">
+        <span class="we-bar__brand">${escapeHtml(titleText)}</span>
+        <span style="font-size:10.5px;color:#94a3b8;">${escapeHtml(parsed.total)} ${escapeHtml(tr("Kisten · Ist / Erwartet", "cases · Actual / Expected"))}</span>
       </div>
       <div style="display:flex;flex-wrap:wrap;gap:5px;">
         ${pillsHtml}

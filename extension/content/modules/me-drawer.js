@@ -2,8 +2,9 @@
 // automatischer Spieler-Erkennung, Action-Alerts und Schnellsuche.
 
 import { callBackground } from "../bridge.js";
-import { createShadowHost, escapeHtml, formatNumber } from "../styles.js";
+import { createShadowHost, escapeHtml, formatNumber, safeHttpsUrl } from "../styles.js";
 import { detectCurrentPlayerFromDom } from "../../shared/selectors.js";
+import { getActiveLang, setActiveLang, tr } from "../../shared/i18n.js";
 
 export class MeDrawerModule {
   constructor() {
@@ -41,10 +42,13 @@ export class MeDrawerModule {
     drawer.innerHTML = `
       <div class="we-drawer__header">
         <div class="we-drawer__title">Khorneflake · /me</div>
-        <button type="button" class="we-drawer__close">Schliessen</button>
+        <div style="display:flex;align-items:center;gap:6px;">
+          <button type="button" class="we-drawer__close" id="we-lang-toggle" title="Switch language (DE / EN)">${getActiveLang().toUpperCase()}</button>
+          <button type="button" class="we-drawer__close" id="we-drawer-close-btn">${escapeHtml(tr("Schliessen", "Close"))}</button>
+        </div>
       </div>
       <div class="we-drawer__body" id="we-drawer-body">
-        <div class="we-card">Lade /me-Daten...</div>
+        <div class="we-card">${escapeHtml(tr("Lade /me-Daten...", "Loading /me data..."))}</div>
       </div>
       <div class="we-drawer__footer">
         <span id="we-drawer-source">warera.unikhorne.dev</span>
@@ -52,7 +56,16 @@ export class MeDrawerModule {
       </div>
     `;
 
-    drawer.querySelector(".we-drawer__close").addEventListener("click", () => this.close());
+    drawer.querySelector("#we-drawer-close-btn").addEventListener("click", () => this.close());
+    drawer.querySelector("#we-lang-toggle").addEventListener("click", async () => {
+      const nextLang = getActiveLang() === "de" ? "en" : "de";
+      setActiveLang(nextLang);
+      await callBackground({ type: "SAVE_SETTINGS", payload: { language: nextLang } });
+      drawer.querySelector("#we-lang-toggle").textContent = nextLang.toUpperCase();
+      drawer.querySelector("#we-drawer-close-btn").textContent = tr("Schliessen", "Close");
+      window.dispatchEvent(new CustomEvent("warera:settings-changed"));
+      await this.refresh();
+    });
 
     shadow.appendChild(trigger);
     shadow.appendChild(drawer);
@@ -111,18 +124,21 @@ export class MeDrawerModule {
     body.innerHTML = `<div class="we-card">Lade Daten fuer <strong>${escapeHtml(displayName)}</strong>...</div>`;
 
     try {
-      const data = await callBackground({ type: "GET_ME", playerKey, displayName });
+      const [data, updateInfo] = await Promise.all([
+        callBackground({ type: "GET_ME", playerKey, displayName }),
+        callBackground({ type: "GET_UPDATE_STATUS" }).catch(() => null)
+      ]);
       if (data?.player && !data.player.name) {
         data.player.name = displayName;
       }
       this.currentData = data;
-      this._render(data, body, sourceEl);
+      this._render(data, body, sourceEl, updateInfo);
     } catch (err) {
       body.innerHTML = `<div class="we-card"><div class="we-alert we-alert--danger">Fehler beim Laden: ${escapeHtml(err.message)}</div></div>`;
     }
   }
 
-  _render(data, body, sourceEl) {
+  _render(data, body, sourceEl, updateInfo = null) {
     const p = data.player || {};
     const buildClass = `we-badge--${escapeHtml(p.build || "hybrid")}`;
     const alertsHtml = (data.alerts || [])
@@ -132,9 +148,22 @@ export class MeDrawerModule {
       )
       .join("") || `<div class="we-alert we-alert--ok">Keine offenen Hinweise</div>`;
 
+    const updateHtml = updateInfo?.updateAvailable
+      ? `
+        <div class="we-card" style="border-color:rgba(245,158,11,0.65);background:rgba(245,158,11,0.14);">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:4px;">
+            <strong style="color:#fde68a;font-size:12.5px;">${escapeHtml(tr(`Update v${updateInfo.latestVersion} verfuegbar`, `Update v${updateInfo.latestVersion} available`))}</strong>
+            <a class="we-link" style="font-size:11.5px;font-weight:700;" href="${escapeHtml(safeHttpsUrl(updateInfo.downloadUrl, "https://warera.unikhorne.dev/extension"))}" target="_blank" rel="noopener">Download →</a>
+          </div>
+          ${updateInfo.notes ? `<div style="font-size:11.5px;color:#e2e8f0;">${escapeHtml(updateInfo.notes)}</div>` : ""}
+        </div>
+      `
+      : "";
+
     body.innerHTML = `
+      ${updateHtml}
       <div class="we-card">
-        <div class="we-card__title">Dein Status</div>
+        <div class="we-card__title">${escapeHtml(tr("Dein Status", "Your Status"))}</div>
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
           <strong style="font-size:15px;color:#f8fafc;">${escapeHtml(p.name)}</strong>
           <span class="we-badge ${buildClass}">${escapeHtml((p.build || "hybrid").toUpperCase())}</span>
@@ -146,22 +175,22 @@ export class MeDrawerModule {
           ${p.unit?.name ? `<span class="we-badge">${escapeHtml(p.unit.name)}</span>` : ""}
         </div>
         <div style="display:flex;gap:12px;font-size:12px;">
-          <a class="we-link" href="${escapeHtml(data.links?.me || "https://warera.unikhorne.dev/me")}" target="_blank" rel="noopener">Volles /me →</a>
-          <a class="we-link" href="${escapeHtml(data.links?.muster || "https://warera.unikhorne.dev/muster")}" target="_blank" rel="noopener">MU Muster →</a>
-          <a class="we-link" href="${escapeHtml(data.links?.craft || "https://warera.unikhorne.dev/craft")}" target="_blank" rel="noopener">Craft →</a>
+          <a class="we-link" href="${escapeHtml(safeHttpsUrl(data.links?.me, "https://warera.unikhorne.dev/me"))}" target="_blank" rel="noopener">${escapeHtml(tr("Volles /me →", "Full /me →"))}</a>
+          <a class="we-link" href="${escapeHtml(safeHttpsUrl(data.links?.muster, "https://warera.unikhorne.dev/muster"))}" target="_blank" rel="noopener">MU Muster →</a>
+          <a class="we-link" href="${escapeHtml(safeHttpsUrl(data.links?.craft, "https://warera.unikhorne.dev/craft"))}" target="_blank" rel="noopener">Craft →</a>
         </div>
       </div>
 
       <div class="we-card">
-        <div class="we-card__title">Hinweise & Aktionen</div>
+        <div class="we-card__title">${escapeHtml(tr("Hinweise & Aktionen", "Alerts & Actions"))}</div>
         ${alertsHtml}
       </div>
 
       <div class="we-card">
-        <div class="we-card__title">Schnellsuche (Spieler)</div>
+        <div class="we-card__title">${escapeHtml(tr("Schnellsuche (Spieler)", "Quick Search (Player)"))}</div>
         <form class="we-search-row" id="we-quick-search">
-          <input class="we-input" id="we-search-input" type="text" placeholder="Spielername eingeben..." />
-          <button class="we-btn" type="submit">Pruefen</button>
+          <input class="we-input" id="we-search-input" type="text" placeholder="${escapeHtml(tr("Spielername eingeben...", "Enter player name..."))}" />
+          <button class="we-btn" type="submit">${escapeHtml(tr("Pruefen", "Check"))}</button>
         </form>
         <div id="we-search-result" style="margin-top:8px;"></div>
       </div>

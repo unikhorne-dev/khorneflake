@@ -3,7 +3,7 @@
 // Netto im eigenen Burst, Break-Even / 1M) anhand von /api/war/fight-cost.
 
 import { callBackground } from "../bridge.js";
-import { createShadowHost, pruneDisconnected } from "../styles.js";
+import { pruneDisconnected } from "../styles.js";
 import { detectCurrentPlayerFromDom } from "../../shared/selectors.js";
 
 /**
@@ -230,27 +230,28 @@ export class AuctionsOverlayModule {
         .filter(Boolean)
         .join(" | ");
 
-      const { host, shadow } = createShadowHost("auction-profit");
       if (getComputedStyle(card).position === "static") {
         card.style.position = "relative";
       }
-      host.style.cssText =
-        "position:absolute;top:7px;right:42px;z-index:5;pointer-events:auto;";
+
+      const posCss = "background:rgba(16,185,129,0.2);color:#6ee7b7;border:1px solid rgba(16,185,129,0.45);";
+      const negCss = "background:rgba(239,68,68,0.2);color:#fca5a5;border:1px solid rgba(239,68,68,0.45);";
+      const pillBase = "display:inline-flex;align-items:center;border-radius:999px;padding:1px 6px;font-size:10.5px;font-weight:700;white-space:nowrap;";
 
       const bar = document.createElement("div");
+      bar.setAttribute("data-warera-overlay-id", "auction-profit");
       bar.style.cssText =
-        "display:inline-flex;align-items:center;gap:5px;padding:2px 6px;border-radius:7px;background:rgba(11,17,32,0.92);border:1px solid rgba(245,158,11,0.42);font-size:10.5px;";
+        "position:absolute;top:7px;right:42px;z-index:5;pointer-events:auto;display:inline-flex;flex-wrap:wrap;max-width:calc(100% - 50px);align-items:center;gap:5px;padding:2px 6px;border-radius:7px;background:rgba(11,17,32,0.92);border:1px solid rgba(245,158,11,0.42);font-size:10.5px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Inter,sans-serif;";
       bar.title = tooltip;
       bar.innerHTML = `
-        <span class="we-badge ${res.positive ? "we-badge--pos" : "we-badge--neg"}" style="padding:1px 6px;font-size:10.5px;">${signHit}${res.netPerHit.toFixed(2)}/Hit</span>
-        <span class="we-badge ${res.burstNet >= 0 ? "we-badge--pos" : "we-badge--neg"}" style="padding:1px 6px;font-size:10.5px;">Burst ${signBurst}${res.burstNet.toFixed(1)}</span>
-        <span class="we-craft-chip__meta" style="font-size:10px;">+${Math.round(totalBonusPct)}% · BE ${Math.round(displayBePer1M)}</span>
+        <span style="${pillBase}${res.positive ? posCss : negCss}">${signHit}${res.netPerHit.toFixed(2)}/Hit</span>
+        <span style="${pillBase}${res.burstNet >= 0 ? posCss : negCss}">Burst ${signBurst}${res.burstNet.toFixed(1)}</span>
+        <span style="font-size:10px;color:#94a3b8;white-space:nowrap;">+${Math.round(totalBonusPct)}% · BE ${Math.round(displayBePer1M)}</span>
       `;
 
-      shadow.appendChild(bar);
       card.setAttribute("data-warera-auction-enhanced", "1");
-      card.appendChild(host);
-      this.mountedHosts.push(host);
+      card.appendChild(bar);
+      this.mountedHosts.push(bar);
     }
   }
 }

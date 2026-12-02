@@ -5,8 +5,15 @@
 //   - Cases: zweizeilig "EV 17.8" + "-41%" (Fair Value vs. Preis)
 
 import { callBackground } from "../bridge.js";
-import { createShadowHost, escapeHtml, pruneDisconnected } from "../styles.js";
+import { pruneDisconnected } from "../styles.js";
 import { DOM_SELECTORS, normalizeItemKey } from "../../shared/selectors.js";
+
+const MICRO_BASE_CSS =
+  "display:inline-flex;align-items:center;justify-content:center;width:100%;max-width:100%;box-sizing:border-box;padding:1px 3px;margin-top:2px;border-radius:4px;font-size:9.5px;line-height:1.15;font-weight:700;letter-spacing:-0.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;background:rgba(11,17,32,0.92);border:1px solid rgba(148,163,184,0.35);color:#cbd5e1;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Inter,sans-serif;";
+const MICRO_POS_CSS =
+  "color:#6ee7b7;border-color:rgba(16,185,129,0.55);background:rgba(6,78,59,0.85);";
+const MICRO_NEG_CSS =
+  "color:#fca5a5;border-color:rgba(239,68,68,0.55);background:rgba(127,29,29,0.85);";
 
 /**
  * Berechnet kompakte Bewertungs-Badges fuer ein Markt-Item oder Case.
@@ -61,6 +68,7 @@ export class MarketOverlayModule {
     /** @type {HTMLElement[]} */
     this.mountedHosts = [];
     this._cachedData = null;
+    this._cachedLookup = null;
     this._cachedAt = 0;
   }
 
@@ -68,10 +76,14 @@ export class MarketOverlayModule {
     for (const h of this.mountedHosts) h.remove();
     this.mountedHosts = [];
     this._cachedData = null;
+    this._cachedLookup = null;
     this._cachedAt = 0;
     document
-      .querySelectorAll("[data-warera-market-enhanced]")
-      .forEach((el) => el.removeAttribute("data-warera-market-enhanced"));
+      .querySelectorAll("[data-warera-market-enhanced], [data-warera-market-skip]")
+      .forEach((el) => {
+        el.removeAttribute("data-warera-market-enhanced");
+        el.removeAttribute("data-warera-market-skip");
+      });
   }
 
   async render() {
@@ -81,6 +93,7 @@ export class MarketOverlayModule {
       try {
         marketData = await callBackground({ type: "GET_MARKET" });
         this._cachedData = marketData;
+        this._cachedLookup = buildMarketItemLookup(marketData?.items || {});
         this._cachedAt = Date.now();
       } catch (err) {
         console.warn("[Khorneflake] Markt-Daten Fehler:", err);
@@ -88,24 +101,22 @@ export class MarketOverlayModule {
       }
     }
 
-    const itemsMap = marketData?.items || {};
-    const lookup = buildMarketItemLookup(itemsMap);
+    const lookup = this._cachedLookup || buildMarketItemLookup(marketData?.items || {});
 
-    let targets = [...document.querySelectorAll(DOM_SELECTORS.marketItemRows)];
+    let targets = document.querySelectorAll(DOM_SELECTORS.marketItemRows);
     if (targets.length === 0) {
-      targets = [...document.querySelectorAll("main tr, main article, main [role='row']")];
+      targets = document.querySelectorAll("main tr, main article, main [role='row']");
     }
 
-    for (const rawEl of targets) {
-      const isImg = rawEl.tagName === "IMG";
-      if (isImg) {
-        // Mini-Icons in der oberen Inventar-Vorschau (< 30px) ueberspringen
-        const rect = rawEl.getBoundingClientRect();
-        if (rect.width > 0 && rect.width < 30) continue;
-      }
+    // Phase 1: Pure Attribute/Map-Vorfilterung + Layout-Reads batchen (kein Read/Write-Thrashing)
+    const pending = [];
+    for (let i = 0; i < targets.length; i += 1) {
+      const rawEl = targets[i];
+      if (rawEl.hasAttribute("data-warera-market-skip")) continue;
 
+      const isImg = rawEl.tagName === "IMG";
       const el = isImg ? rawEl.parentElement?.parentElement || rawEl.parentElement : rawEl;
-      if (!el || el.getAttribute("data-warera-market-enhanced") === "1") continue;
+      if (!el || el.hasAttribute("data-warera-market-enhanced")) continue;
 
       const attrKey = isImg
         ? rawEl.getAttribute("alt") || ""
@@ -115,50 +126,50 @@ export class MarketOverlayModule {
           "";
 
       let item = attrKey ? lookup.get(normalizeItemKey(attrKey)) : null;
-      if (!item) {
+      if (!item && !isImg) {
         const heading = el.querySelector("h2, h3, h4, strong, td");
-        if (heading) {
-          item = lookup.get(normalizeItemKey(heading.textContent));
+        if (heading) item = lookup.get(normalizeItemKey(heading.textContent));
+      }
+      if (!item) {
+        rawEl.setAttribute("data-warera-market-skip", "1");
+        continue;
+      }
+
+      if (isImg) {
+        const w = rawEl.clientWidth || rawEl.width;
+        if (w > 0 && w < 30) {
+          rawEl.setAttribute("data-warera-market-skip", "1");
+          continue;
         }
       }
-      if (!item) continue;
+
+      pending.push({ el, item, attrKey });
+    }
+
+    // Phase 2: Leichtgewichtige Inline-Badges ohne Shadow-DOM-Overhead schreiben
+    for (let i = 0; i < pending.length; i += 1) {
+      const { el, item, attrKey } = pending[i];
+      if (el.hasAttribute("data-warera-market-enhanced")) continue;
 
       const summary = formatMarketSummary(item);
       if (!summary) continue;
 
-      const { host, shadow } = createShadowHost(`market-${normalizeItemKey(item.name || attrKey)}`);
-      const tooltip = `${item.name || attrKey}: ${summary.badgeText} · ${summary.metaText}`;
+      const host = document.createElement("div");
+      host.setAttribute("data-warera-overlay-id", `market-${normalizeItemKey(item.name || attrKey)}`);
+      host.style.cssText = "display:flex;flex-direction:column;gap:2px;width:100%;pointer-events:auto;";
+      host.title = `${item.name || attrKey}: ${summary.badgeText} · ${summary.metaText}`;
 
-      if (isImg) {
-        const wrap = document.createElement("div");
-        wrap.style.cssText = "display:flex;flex-direction:column;gap:2px;width:100%;";
-        wrap.title = tooltip;
+      const toneCss = summary.isGoodDeal ? MICRO_POS_CSS : MICRO_NEG_CSS;
+      const line1 = document.createElement("span");
+      line1.style.cssText = summary.isCase ? MICRO_BASE_CSS : MICRO_BASE_CSS + toneCss;
+      line1.textContent = summary.compactLine1;
+      host.appendChild(line1);
 
-        const tone = summary.isGoodDeal ? "we-micro-badge--pos" : "we-micro-badge--neg";
-        const line1 = document.createElement("span");
-        line1.className = `we-micro-badge ${summary.isCase ? "" : tone}`;
-        line1.textContent = summary.compactLine1;
-        wrap.appendChild(line1);
-
-        if (summary.compactLine2) {
-          const line2 = document.createElement("span");
-          line2.className = `we-micro-badge ${tone}`;
-          line2.textContent = summary.compactLine2;
-          wrap.appendChild(line2);
-        }
-        shadow.appendChild(wrap);
-      } else {
-        const chip = document.createElement("div");
-        chip.className = "we-craft-chip";
-        chip.title = tooltip;
-        chip.innerHTML = `
-          <span class="we-badge ${summary.isGoodDeal ? "we-badge--pos" : "we-badge--neg"}">
-            ${escapeHtml(summary.badgeText)}
-          </span>
-          <span class="we-craft-chip__meta">${escapeHtml(summary.metaText)}</span>
-          ${marketData.source === "demo" ? `<span class="we-badge we-badge--demo">DEMO</span>` : ""}
-        `;
-        shadow.appendChild(chip);
+      if (summary.compactLine2) {
+        const line2 = document.createElement("span");
+        line2.style.cssText = MICRO_BASE_CSS + toneCss;
+        line2.textContent = summary.compactLine2;
+        host.appendChild(line2);
       }
 
       el.setAttribute("data-warera-market-enhanced", "1");

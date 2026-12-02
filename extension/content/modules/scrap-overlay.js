@@ -6,8 +6,13 @@
 //     und einen gruenen Rahmen an der Angebotskarte.
 
 import { callBackground } from "../bridge.js";
-import { createShadowHost, pruneDisconnected } from "../styles.js";
+import { pruneDisconnected } from "../styles.js";
 import { DOM_SELECTORS, normalizeItemKey } from "../../shared/selectors.js";
+
+const SCRAP_BADGE_BASE =
+  "display:inline-flex;align-items:center;justify-content:center;width:100%;max-width:100%;box-sizing:border-box;padding:1px 4px;margin-top:2px;border-radius:4px;font-size:9.5px;line-height:1.15;font-weight:700;letter-spacing:-0.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;background:rgba(11,17,32,0.92);border:1px solid rgba(148,163,184,0.35);color:#cbd5e1;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Inter,sans-serif;";
+const SCRAP_BADGE_POS =
+  "color:#6ee7b7;border-color:rgba(16,185,129,0.6);background:rgba(6,78,59,0.88);";
 
 export const DEFAULT_SNIPE_MIN_ROI_PCT = 3;
 
@@ -34,7 +39,14 @@ export function resolveScrapFloor(itemCode, floors = {}) {
     return floors[WEAPON_TO_RARITY[code]];
   }
 
-  const armorMatch = code.match(/^(?:helmet|chest|pants|gloves|boots)(\d)$/);
+  // Event-/Saison-Skins (z.B. "sniper_xmas", "xmas_sniper", "halloween_helmet5")
+  for (const [weaponKey, rarity] of Object.entries(WEAPON_TO_RARITY)) {
+    if (code.includes(weaponKey) && floors[rarity]) {
+      return floors[rarity];
+    }
+  }
+
+  const armorMatch = code.match(/(?:helmet|chest|pants|gloves|boots)(\d)/);
   if (armorMatch) {
     const tierIdx = Number(armorMatch[1]) - 1;
     const rarity = TIER_TO_RARITY[tierIdx];
@@ -151,8 +163,11 @@ export class ScrapOverlayModule {
     this._cachedCraft = null;
     this._cachedAt = 0;
     document
-      .querySelectorAll("[data-warera-scrap-enhanced]")
-      .forEach((el) => el.removeAttribute("data-warera-scrap-enhanced"));
+      .querySelectorAll("[data-warera-scrap-enhanced], [data-warera-scrap-skip]")
+      .forEach((el) => {
+        el.removeAttribute("data-warera-scrap-enhanced");
+        el.removeAttribute("data-warera-scrap-skip");
+      });
   }
 
   async render() {
@@ -177,21 +192,30 @@ export class ScrapOverlayModule {
     const isMarketPage = /^\/market/i.test(location.pathname);
     const imgs = document.querySelectorAll('img[src*="/images/itemsv2/"][alt], [data-gear-code]');
 
-    for (const rawEl of imgs) {
-      if (rawEl.closest?.(DOM_SELECTORS.craftDialog)) continue;
+    for (let i = 0; i < imgs.length; i += 1) {
+      const rawEl = imgs[i];
+      if (rawEl.hasAttribute("data-warera-scrap-skip")) continue;
 
       const isImg = rawEl.tagName === "IMG";
-      if (isImg && isMarketPage) {
-        const r = rawEl.getBoundingClientRect();
-        if (r.width > 0 && r.width < 24) continue;
-      }
-
       const code = isImg ? rawEl.getAttribute("alt") : rawEl.getAttribute("data-gear-code");
       const floorEntry = resolveScrapFloor(code, floors);
-      if (!floorEntry) continue;
+      if (!floorEntry) {
+        rawEl.setAttribute("data-warera-scrap-skip", "1");
+        continue;
+      }
+
+      if (rawEl.closest?.(DOM_SELECTORS.craftDialog)) continue;
+
+      if (isImg && isMarketPage) {
+        const w = rawEl.clientWidth || rawEl.width;
+        if (w > 0 && w < 24) {
+          rawEl.setAttribute("data-warera-scrap-skip", "1");
+          continue;
+        }
+      }
 
       const card = findOfferCardContainer(rawEl, isMarketPage);
-      if (!card || card.getAttribute("data-warera-scrap-enhanced") === "1") continue;
+      if (!card || card.hasAttribute("data-warera-scrap-enhanced")) continue;
 
       // Eigene Angebote auf dem Markt nicht taggen (wie bei warera-plus)
       if (isMarketPage && isOwnOfferCard(card)) {
@@ -203,9 +227,9 @@ export class ScrapOverlayModule {
       const badge = formatScrapBadge(floorEntry, listedPrice);
       if (!badge) continue;
 
-      const { host, shadow } = createShadowHost(`scrap-${normalizeItemKey(code)}`);
       const el = document.createElement("span");
-      el.className = `we-micro-badge${badge.isSnipe || badge.isFlip ? " we-micro-badge--pos" : ""}`;
+      el.setAttribute("data-warera-overlay-id", `scrap-${normalizeItemKey(code)}`);
+      el.style.cssText = badge.isSnipe || badge.isFlip ? SCRAP_BADGE_BASE + SCRAP_BADGE_POS : SCRAP_BADGE_BASE;
       el.textContent = isMarketPage && badge.isSnipe ? badge.badgeText : badge.compactText;
       el.title = badge.tooltip;
 
@@ -219,10 +243,9 @@ export class ScrapOverlayModule {
         card.style.boxShadow = "0 0 12px rgba(16, 185, 129, 0.28)";
       }
 
-      shadow.appendChild(el);
       card.setAttribute("data-warera-scrap-enhanced", "1");
-      card.appendChild(host);
-      this.mountedHosts.push(host);
+      card.appendChild(el);
+      this.mountedHosts.push(el);
     }
   }
 }
