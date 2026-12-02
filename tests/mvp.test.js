@@ -61,6 +61,7 @@ import { safeHttpsUrl } from "../extension/content/styles.js";
 import { resolveLang, setActiveLang, tr } from "../extension/shared/i18n.js";
 import { buildPackages } from "../scripts/build-packages.mjs";
 import { buildUserscript } from "../scripts/build-userscript.mjs";
+import { verifyPackageParity } from "../scripts/verify-packages.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "..");
@@ -797,4 +798,9 @@ test("buildPackages erzeugt valide Chrome- und Firefox-Pakete in dist/", () => {
   assert.deepEqual(ffManifest.background.scripts, ["background.js"]);
   assert.equal(ffManifest.browser_specific_settings.gecko.id, "khorneflake@unikhorne.dev");
   assert.equal(ffManifest.browser_specific_settings.gecko_android.strict_min_version, "120.0");
+
+  // Punkt 6: Alle Dateien ausser manifest.json und META-INF muessen identisch sein
+  const parity = verifyPackageParity(chromeDir, firefoxDir);
+  assert.equal(parity.ok, true);
+  assert.ok(parity.fileCount > 15);
 });
