@@ -542,7 +542,8 @@ export function adaptLiveLootRadar(raw) {
         pool: String(it.pool || "round"),
         need,
         price: val,
-        value: val
+        value: val,
+        ends_at: it.ends_at ?? it.round_ends_at ?? it.payout_at ?? null
       };
     }
   }

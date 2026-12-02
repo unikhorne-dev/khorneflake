@@ -68,7 +68,9 @@ import {
   selectBattleLootPills,
   evaluateLootWorth,
   bestBattleLootBonusPct,
-  lootPillBorderCss
+  lootPillBorderCss,
+  buildLootFetchMessages,
+  formatLootPayoutHint
 } from "../extension/content/modules/loot-radar-overlay.js";
 import {
   compareSemver,
@@ -1077,6 +1079,26 @@ test("Loot-Radar bewertet Wirtschaftlichkeit (gruener vs. roter Pillen-Rahmen) a
   assert.equal(pills[0].worth, true);
   assert.equal(pills[1].worth, false);
 });
+test("Loot-Radar sendet userId (nicht detectedId) an background.js und formatiert Auszahlungszeit", () => {
+  const uid = "69b91b8f0000000000000001";
+  const msgs = buildLootFetchMessages(uid);
+  assert.equal(msgs.length, 3);
+  assert.deepEqual(msgs[1], { type: "GET_FIGHT_COST", userId: uid });
+  assert.deepEqual(msgs[2], { type: "GET_PLAYER_CONTRACTS", userId: uid });
+  assert.equal(buildLootFetchMessages("").length, 1);
+
+  const bgSrc = fs.readFileSync(path.join(ROOT, "extension", "background.js"), "utf8");
+  assert.ok(bgSrc.includes("api.getFightCost(message.userId"));
+  assert.ok(bgSrc.includes("api.getPlayerContracts(message.userId"));
+
+  const now = 1_700_000_000_000;
+  setActiveLang("de");
+  assert.equal(formatLootPayoutHint(now + 45 * 60_000, now), "Auszahlung in ~45m");
+  setActiveLang("en");
+  assert.equal(formatLootPayoutHint(now + 90 * 60_000, now), "payout in ~1h 30m");
+  setActiveLang("de");
+});
+
 test("Kisten-Bilanz erkennt rote Kisten ohne Common und liest echte Zaehler statt Prozentwerte", () => {
   // Rote Kiste (Case 2 / Elite): kein Common, startet bei Uncommon 50%
   const redText =

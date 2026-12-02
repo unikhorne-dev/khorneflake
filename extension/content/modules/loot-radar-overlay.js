@@ -105,6 +105,28 @@ export function selectBattleLootPills(tierMap, maxPills = 3, fightCost = null, b
   return entries.slice(0, maxPills);
 }
 
+export function buildLootFetchMessages(userId) {
+  const uid = String(userId || "").trim();
+  const msgs = [{ type: "GET_LOOT_RADAR" }];
+  if (uid) {
+    msgs.push({ type: "GET_FIGHT_COST", userId: uid });
+    msgs.push({ type: "GET_PLAYER_CONTRACTS", userId: uid });
+  }
+  return msgs;
+}
+
+export function formatLootPayoutHint(endsAt, nowMs = Date.now()) {
+  if (endsAt == null) return "";
+  const ts = typeof endsAt === "number" ? (endsAt < 1e12 ? endsAt * 1000 : endsAt) : Date.parse(String(endsAt));
+  if (!Number.isFinite(ts)) return "";
+  const diffMin = Math.round((ts - nowMs) / 60_000);
+  if (diffMin <= 0) return tr("Auszahlung fällig", "payout due");
+  if (diffMin < 60) return tr(`Auszahlung in ~${diffMin}m`, `payout in ~${diffMin}m`);
+  const h = Math.floor(diffMin / 60);
+  const m = diffMin % 60;
+  return tr(`Auszahlung in ~${h}h${m > 0 ? ` ${m}m` : ""}`, `payout in ~${h}h${m > 0 ? ` ${m}m` : ""}`);
+}
+
 export class LootRadarOverlayModule {
   constructor() {
     /** @type {HTMLElement[]} */
@@ -137,10 +159,11 @@ export class LootRadarOverlayModule {
     if (!lootData || Date.now() - this._cachedAt > 60_000) {
       try {
         const detectedId = detectCurrentPlayerFromDom(document)?.id || "";
+        const [lootMsg, costMsg, contractsMsg] = buildLootFetchMessages(detectedId);
         const [freshLoot, freshCost, freshContracts] = await Promise.all([
-          callBackground({ type: "GET_LOOT_RADAR" }),
-          callBackground({ type: "GET_FIGHT_COST", detectedId }).catch(() => null),
-          callBackground({ type: "GET_PLAYER_CONTRACTS", detectedId }).catch(() => null)
+          callBackground(lootMsg),
+          costMsg ? callBackground(costMsg).catch(() => null) : Promise.resolve(null),
+          contractsMsg ? callBackground(contractsMsg).catch(() => null) : Promise.resolve(null)
         ]);
         lootData = freshLoot;
         this._cachedLoot = freshLoot;
@@ -190,17 +213,20 @@ export class LootRadarOverlayModule {
         .sort((a, b) => b.tier - a.tier)
         .map((it) => {
           const meta = LOOT_TIERS[it.tier];
-          const poolLabel = it.pool === "round" ? tr("Runde", "Round", "جولة") : tr("Schlacht", "Battle", "معركة");
+          const poolLabel = it.pool === "round" ? tr("Runde", "Round") : tr("Schlacht", "Battle");
+          const payoutHint = formatLootPayoutHint(it.ends_at);
+          const payoutStr = payoutHint ? `, ${payoutHint}` : "";
+          const staleStr = lootData?.stale ? ` [${tr("Cache", "stale")}]` : "";
           const w = evaluateLootWorth(it, this._cachedFightCost, bonusPct);
           if (w.known) {
             const mark = w.worth ? "✓ " : "✕ ";
             const netSign = w.net >= 0 ? "+" : "";
-            const worthStr = ` (${tr("Wert", "val", "القيمة")} ~${w.itemValue.toFixed(1)} vs. ${tr("Kosten", "cost", "التكلفة")} ~${w.damageCost.toFixed(1)} BTC, ${netSign}${w.net.toFixed(1)} BTC)`;
-            return `${mark}${meta?.label || it.tier} ${it.code} (${poolLabel}): ${formatNumber(it.need)} DMG${worthStr}`;
+            const worthStr = ` (${tr("Wert", "val")} ~${w.itemValue.toFixed(1)} vs. ${tr("Kosten", "cost")} ~${w.damageCost.toFixed(1)} BTC, ${netSign}${w.net.toFixed(1)} BTC)`;
+            return `${mark}${meta?.label || it.tier} ${it.code} (${poolLabel}${payoutStr}): ${formatNumber(it.need)} DMG${worthStr}${staleStr}`;
           }
           const val = Number(it.value ?? it.price ?? 0);
           const priceStr = val > 0 ? ` (~${val.toFixed(1)} BTC)` : "";
-          return `${meta?.label || it.tier} ${it.code} (${poolLabel}): ${formatNumber(it.need)} DMG${priceStr}`;
+          return `${meta?.label || it.tier} ${it.code} (${poolLabel}${payoutStr}): ${formatNumber(it.need)} DMG${priceStr}${staleStr}`;
         })
         .join(" | ");
 
