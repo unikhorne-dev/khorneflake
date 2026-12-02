@@ -38,6 +38,10 @@ import {
   CraftOverlayModule
 } from "../extension/content/modules/craft-overlay.js";
 import { MeDrawerModule } from "../extension/content/modules/me-drawer.js";
+import {
+  formatWorkforceGainBadges,
+  renderWorkforceCardHtml
+} from "../extension/content/modules/workforce-overlay.js";
 import { formatMarketSummary, extractTileCasePrice } from "../extension/content/modules/market-overlay.js";
 import {
   getBattleGradeClass,
@@ -1379,4 +1383,79 @@ test("WareraApiClient errorCache begrenzt Eintraege und loescht abgelaufene Eint
   }
   await assert.rejects(() => client.getBattle("battle-fresh", { dataMode: "live" }));
   assert.equal(client.errorCache.size, 1);
+});
+
+test("Workforce Punkte 7-9: /economy Link, alle 8 inkl. negativer/0-Wechsel, Tag 1 und X Tage ohne gain_day_last Fallback", () => {
+  // Punkt 7 & 9: /economy statt /wirtschaft, kein Fallback auf gain_day_last wenn gain_day_first fehlt
+  const noFirst = adaptLiveWorkforceMoves(
+    { moves: { horizon_days: 30, gain_day_last: 4.5, gain_horizon: 40.4, moves: [] } },
+    "Kronenbacher",
+    "https://warera.unikhorne.dev"
+  );
+  assert.equal(noFirst.url, "https://warera.unikhorne.dev/economy");
+  assert.equal(noFirst.gain_day, null);
+  assert.equal(noFirst.gain_horizon, 40.4);
+
+  setActiveLang("de");
+  assert.deepEqual(
+    formatWorkforceGainBadges(noFirst).map((b) => b.text),
+    ["30 Tage: +40.4 BTC"]
+  );
+
+  const withFirst = adaptLiveWorkforceMoves(
+    { moves: { horizon_days: 30, gain_day_first: 0.59, gain_horizon: 40.4, moves: [] } },
+    "Kronenbacher",
+    "https://warera.unikhorne.dev"
+  );
+  assert.deepEqual(
+    formatWorkforceGainBadges(withFirst).map((b) => b.text),
+    ["Tag 1: +0.59 BTC", "30 Tage: +40.4 BTC"]
+  );
+  setActiveLang("en");
+  assert.deepEqual(
+    formatWorkforceGainBadges(withFirst).map((b) => b.text),
+    ["Day 1: +0.59 BTC", "30 days: +40.4 BTC"]
+  );
+  setActiveLang("ar");
+  assert.deepEqual(
+    formatWorkforceGainBadges(withFirst).map((b) => b.text),
+    ["اليوم 1: +0.59 BTC", "30 يومًا: +40.4 BTC"]
+  );
+  setActiveLang("de");
+
+  // Punkt 8: 8 Wechsel inkl. negativ (-0.25) und 0.00 -> alle 8 sichtbar, scrollbar, NICHT "bereits optimal"
+  const eightMoves = [
+    { name: "W1", from_name: "A", to_name: "B", value_day: 1.2 },
+    { name: "W2", from_name: "B", to_name: "A", value_day: -0.25 },
+    { name: "W3", from_name: "C", to_name: "D", value_day: 0 },
+    { name: "W4", from_name: "D", to_name: "C", value_day: 0.4 },
+    { name: "W5", from_name: "E", to_name: "F", value_day: 0.3 },
+    { name: "W6", from_name: "F", to_name: "E", value_day: 0.2 },
+    { name: "W7", from_name: "G", to_name: "H", value_day: 0.1 },
+    { name: "W8", from_name: "H", to_name: "G", value_day: 0.05 }
+  ];
+  const html8 = renderWorkforceCardHtml({
+    status: "ok",
+    horizon_days: 30,
+    gain_day: 0.59,
+    gain_horizon: 40.4,
+    moves: eightMoves,
+    url: "https://warera.unikhorne.dev/economy"
+  });
+  for (let i = 1; i <= 8; i += 1) {
+    assert.ok(html8.includes(`W${i}`), `Wechsel W${i} fehlt`);
+  }
+  assert.ok(html8.includes("-0.25/d"), "Negativer Wechsel fehlt");
+  assert.ok(html8.includes("0.00/d"), "Null-Wechsel fehlt");
+  assert.ok(html8.includes("overflow-y:auto"), "Scroll-Container fehlt");
+  assert.ok(html8.includes('href="https://warera.unikhorne.dev/economy"'));
+  assert.ok(!html8.includes("bereits optimal"));
+
+  // "bereits optimal" nur bei wirklich leerer Server-Liste
+  const htmlEmpty = renderWorkforceCardHtml({
+    status: "ok",
+    moves: [],
+    url: "https://warera.unikhorne.dev/economy"
+  });
+  assert.ok(htmlEmpty.includes("bereits optimal"));
 });

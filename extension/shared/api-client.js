@@ -453,8 +453,8 @@ export function adaptLiveWorkforceMoves(raw, query, baseUrl) {
     source: "live",
     query,
     horizon_days: Number(m.horizon_days ?? 14),
-    gain_day: Number(m.gain_day_first ?? m.gain_day_last ?? 0),
-    gain_horizon: Number(m.gain_horizon ?? 0),
+    gain_day: m.gain_day_first != null ? Number(m.gain_day_first) : null,
+    gain_horizon: m.gain_horizon != null ? Number(m.gain_horizon) : null,
     employees: Number(m.employees ?? 0),
     moves: list.map((mv) => ({
       name: mv.name || "Mitarbeiter",
@@ -462,7 +462,7 @@ export function adaptLiveWorkforceMoves(raw, query, baseUrl) {
       to_name: mv.to_name || "–",
       value_day: Number(mv.value_day ?? 0)
     })),
-    url: `${baseUrl}/wirtschaft?q=${encodeURIComponent(query)}`
+    url: `${baseUrl}/economy`
   };
 }
 
@@ -966,7 +966,7 @@ export class WareraApiClient {
               moves: [],
               gain_day: 0,
               gain_horizon: 0,
-              url: `${baseUrl}/economy?player=${encodeURIComponent(q)}`
+              url: `${baseUrl}/economy`
             };
             this.cache.set(cacheKey, noEmp, this.errorTtlMs);
             return noEmp;
@@ -984,7 +984,7 @@ export class WareraApiClient {
             moves: [],
             gain_day: 0,
             gain_horizon: 0,
-            url: `${baseUrl}/economy?player=${encodeURIComponent(q)}`
+            url: `${baseUrl}/economy`
           };
           this.cache.set(cacheKey, noEmp, this.errorTtlMs);
           return noEmp;
@@ -997,7 +997,7 @@ export class WareraApiClient {
             moves: [],
             gain_day: 0,
             gain_horizon: 0,
-            url: `${baseUrl}/economy?player=${encodeURIComponent(q)}`
+            url: `${baseUrl}/economy`
           };
           this.cache.set(cacheKey, limited, this.errorTtlMs);
           return limited;

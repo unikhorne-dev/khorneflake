@@ -386,7 +386,7 @@ export function getMockWorkforceMoves(query = "Khorne") {
       { name: "Alieu", from_name: "Dicks Fishsticks", to_name: "Cedrics Coca", value_day: 1.45 },
       { name: "Miriam", from_name: "Dicks Fishsticks", to_name: "Dolores Cocolores", value_day: 0.82 }
     ],
-    url: `https://warera.unikhorne.dev/wirtschaft?q=${encodeURIComponent(query)}`
+    url: "https://warera.unikhorne.dev/economy"
   };
 }
 

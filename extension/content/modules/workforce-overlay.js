@@ -6,6 +6,96 @@ import { createShadowHost, escapeHtml } from "../styles.js";
 import { DOM_SELECTORS, detectCurrentPlayerFromDom } from "../../shared/selectors.js";
 import { tr } from "../../shared/i18n.js";
 
+/**
+ * Formatiert die Kopf-Kennzahlen fuer Tag 1 und den Gesamthorizont (Punkt 9).
+ * Exportiert fuer direkte Unit-Tests.
+ */
+export function formatWorkforceGainBadges(data) {
+  const badges = [];
+  if (data?.gain_day != null && Number.isFinite(Number(data.gain_day))) {
+    const d1 = Number(data.gain_day);
+    const s1 = d1 > 0 ? "+" : "";
+    const tone1 = d1 > 0 ? "we-badge--pos" : d1 < 0 ? "we-badge--neg" : "";
+    const text1 = tr(
+      `Tag 1: ${s1}${d1.toFixed(2)} BTC`,
+      `Day 1: ${s1}${d1.toFixed(2)} BTC`,
+      `اليوم 1: ${s1}${d1.toFixed(2)} BTC`
+    );
+    badges.push({ text: text1, tone: tone1 });
+  }
+  if (data?.gain_horizon != null && Number.isFinite(Number(data.gain_horizon))) {
+    const gh = Number(data.gain_horizon);
+    const sh = gh > 0 ? "+" : "";
+    const days = Number(data?.horizon_days || 14);
+    const toneH = gh > 0 ? "we-badge--pos" : gh < 0 ? "we-badge--neg" : "";
+    const textH = tr(
+      `${days} Tage: ${sh}${gh.toFixed(1)} BTC`,
+      `${days} days: ${sh}${gh.toFixed(1)} BTC`,
+      `${days} يومًا: ${sh}${gh.toFixed(1)} BTC`
+    );
+    badges.push({ text: textH, tone: toneH });
+  }
+  return badges;
+}
+
+/**
+ * Rendert den Karten-Inhalt fuer die Mitarbeiter-Umverteilung (Punkte 7, 8, 9):
+ * - Alle Wechsel ohne Filterung und ohne 6er-Kappung, scrollbar
+ * - "Bereits optimal" nur wenn der Server wirklich keine Wechsel liefert
+ * - Plan-Link auf /economy
+ */
+export function renderWorkforceCardHtml(data) {
+  const moves = Array.isArray(data?.moves) ? data.moves : [];
+  const demoTag = data?.source === "demo" ? `<span class="we-badge we-badge--demo">DEMO</span>` : "";
+
+  let rowsHtml;
+  if (data?.status === "no_employees") {
+    rowsHtml = `<div style="font-size:12px;color:#94a3b8;">${escapeHtml(tr("Keine Mitarbeiter gefunden.", "No employees found.", "لم يتم العثور على موظفين."))}</div>`;
+  } else if (data?.status === "rate_limited") {
+    rowsHtml = `<div style="font-size:12px;color:#fde68a;">${escapeHtml(tr(`Plan wird neu berechnet, bitte in ~${data.retryAfter || 15}s erneut öffnen.`, `Plan is rebuilding, please retry in ~${data.retryAfter || 15}s.`, `جاري إعادة حساب الخطة، يرجى المحاولة بعد ~${data.retryAfter || 15} ثانية.`))}</div>`;
+  } else if (moves.length > 0) {
+    rowsHtml = `<div style="max-height:220px;overflow-y:auto;padding-right:2px;">${moves
+      .map((mv) => {
+        const val = Number(mv?.value_day ?? 0);
+        const sign = val > 0 ? "+" : "";
+        const tone = val > 0 ? "we-badge--pos" : val < 0 ? "we-badge--neg" : "";
+        return `
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:4px 0;border-bottom:1px solid rgba(148,163,184,0.12);font-size:11.5px;">
+            <span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
+              <strong style="color:#f8fafc;">${escapeHtml(mv.name)}</strong>:
+              <span style="color:#94a3b8;">${escapeHtml(mv.from_name)}</span> →
+              <strong style="color:#7dd3fc;">${escapeHtml(mv.to_name)}</strong>
+            </span>
+            <span class="we-badge ${tone}" style="flex-shrink:0;">${sign}${val.toFixed(2)}/d</span>
+          </div>
+        `;
+      })
+      .join("")}</div>`;
+  } else if (data?.status === "ok") {
+    rowsHtml = `<div style="font-size:12px;color:#6ee7b7;">${escapeHtml(tr("✓ Deine aktuelle Mitarbeiter-Verteilung ist bereits optimal.", "✓ Your current employee assignment is already optimal.", "✓ توزيع الموظفين الحالي مثالي بالفعل."))}</div>`;
+  } else {
+    rowsHtml = `<div style="font-size:12px;color:#fca5a5;">${escapeHtml(tr("Keine gültigen Daten erhalten.", "No valid data received.", "لم يتم استلام بيانات صالحة."))}</div>`;
+  }
+
+  const gainBadgesHtml =
+    moves.length > 0
+      ? formatWorkforceGainBadges(data)
+          .map((b) => `<span class="we-badge ${b.tone}">${escapeHtml(b.text)}</span>`)
+          .join("")
+      : "";
+
+  return `
+    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:6px;">
+      <span class="we-bar__brand">${escapeHtml(tr("Mitarbeiter-Umverteilung", "Workforce Redistribution", "إعادة توزيع القوى العاملة"))} ${demoTag}</span>
+      <div style="display:flex;align-items:center;flex-wrap:wrap;gap:5px;">
+        ${gainBadgesHtml}
+        <a class="we-link" style="font-size:11px;" href="${escapeHtml(data?.url || "https://warera.unikhorne.dev/economy")}" target="_blank" rel="noopener">Plan →</a>
+      </div>
+    </div>
+    <div>${rowsHtml}</div>
+  `;
+}
+
 function isWorkforceDialog(dialog) {
   if (!dialog) return false;
   const text = (dialog.textContent || "").toLowerCase();
@@ -73,53 +163,7 @@ export class WorkforceOverlayModule {
     try {
       const data = await callBackground({ type: "GET_WORKFORCE_MOVES", playerQuery });
       if (!dialog.contains(host)) return;
-
-      const moves = (data?.moves || []).filter((mv) => Number(mv?.value_day || 0) >= 0.01);
-      const gainDay = Number(data?.gain_day || 0);
-      const gainHorizon = Number(data?.gain_horizon || 0);
-      const demoTag = data?.source === "demo" ? `<span class="we-badge we-badge--demo">DEMO</span>` : "";
-
-      let rowsHtml;
-      if (data?.status === "no_employees") {
-        rowsHtml = `<div style="font-size:12px;color:#94a3b8;">${escapeHtml(tr("Keine Mitarbeiter gefunden.", "No employees found.", "لم يتم العثور على موظفين."))}</div>`;
-      } else if (data?.status === "rate_limited") {
-        rowsHtml = `<div style="font-size:12px;color:#fde68a;">${escapeHtml(tr(`Plan wird neu berechnet, bitte in ~${data.retryAfter || 15}s erneut öffnen.`, `Plan is rebuilding, please retry in ~${data.retryAfter || 15}s.`, `جاري إعادة حساب الخطة، يرجى المحاولة بعد ~${data.retryAfter || 15} ثانية.`))}</div>`;
-      } else if (moves.length > 0) {
-        rowsHtml = moves
-          .slice(0, 6)
-          .map(
-            (mv) => `
-              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:4px 0;border-bottom:1px solid rgba(148,163,184,0.12);font-size:11.5px;">
-                <span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
-                  <strong style="color:#f8fafc;">${escapeHtml(mv.name)}</strong>:
-                  <span style="color:#94a3b8;">${escapeHtml(mv.from_name)}</span> →
-                  <strong style="color:#7dd3fc;">${escapeHtml(mv.to_name)}</strong>
-                </span>
-                <span class="we-badge we-badge--pos">+${Number(mv.value_day).toFixed(2)}/d</span>
-              </div>
-            `
-          )
-          .join("");
-      } else if (data?.status === "ok") {
-        rowsHtml = `<div style="font-size:12px;color:#6ee7b7;">${escapeHtml(tr("✓ Deine aktuelle Mitarbeiter-Verteilung ist bereits optimal.", "✓ Your current employee assignment is already optimal.", "✓ توزيع الموظفين الحالي مثالي بالفعل."))}</div>`;
-      } else {
-        rowsHtml = `<div style="font-size:12px;color:#fca5a5;">${escapeHtml(tr("Keine gültigen Daten erhalten.", "No valid data received.", "لم يتم استلام بيانات صالحة."))}</div>`;
-      }
-
-      card.innerHTML = `
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;">
-          <span class="we-bar__brand">${escapeHtml(tr("Mitarbeiter-Umverteilung", "Workforce Redistribution", "إعادة توزيع القوى العاملة"))} ${demoTag}</span>
-          <div style="display:flex;align-items:center;gap:6px;">
-            ${
-              gainDay > 0
-                ? `<span class="we-badge we-badge--pos">+${gainDay.toFixed(2)} BTC/d (+${gainHorizon.toFixed(1)} / ${escapeHtml(data.horizon_days || 14)}d)</span>`
-                : ""
-            }
-            <a class="we-link" style="font-size:11px;" href="${escapeHtml(data.url || "https://warera.unikhorne.dev/wirtschaft")}" target="_blank" rel="noopener">Plan →</a>
-          </div>
-        </div>
-        <div>${rowsHtml}</div>
-      `;
+      card.innerHTML = renderWorkforceCardHtml(data);
     } catch (err) {
       if (!dialog.contains(host)) return;
       card.innerHTML = `
