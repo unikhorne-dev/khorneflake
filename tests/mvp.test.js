@@ -910,6 +910,26 @@ test("i18n unterstuetzt DE/EN/AR inkl. RTL, echte Umlaute im Popup und lang-Para
   assert.ok(seenUrls[1].includes("lang=de"), `erwartete lang=de, bekam ${seenUrls[1]}`);
 });
 
+test("adaptLiveBattle loest attackerCountryId und defenderCountryId ueber lookups.countries auf", () => {
+  const adapted = adaptLiveBattle(
+    {
+      attackerCountryId: "c-de",
+      defenderCountryId: "c-fr",
+      currentRoundNumber: 2
+    },
+    "battle-42",
+    "https://warera.unikhorne.dev",
+    [],
+    [],
+    { countries: { "c-de": "Germany", "c-fr": "France" } }
+  );
+  assert.equal(adapted.battle.attacker, "Germany");
+  assert.equal(adapted.battle.defender, "France");
+  assert.equal(adapted.battle.title, "Germany vs France");
+  assert.equal(adapted.sides.attacker.country, "Germany");
+  assert.equal(adapted.sides.defender.country, "France");
+});
+
 test("buildUserscript ruft bootWareraOverlay() auf und erzeugt valides Bundle", () => {
   const { outPath } = buildUserscript();
   const src = fs.readFileSync(outPath, "utf8");

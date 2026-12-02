@@ -346,9 +346,12 @@ export function adaptLiveMuster(raw, unitKey, baseUrl) {
  * Adapter: warera.unikhorne.dev GET /api/battle/<battle_id> + /api/bounties + /api/auctions
  * Liefert seitenabhaengige Kopfgelder (attacker vs defender) und Vertragsertraege.
  */
-export function adaptLiveBattle(raw, battleId, baseUrl, bountiesRaw = null, auctionsRaw = null) {
-  const atk = raw?.attackerCountry || raw?.attacker?.country || "ATK";
-  const def = raw?.defenderCountry || raw?.defender?.country || "DEF";
+export function adaptLiveBattle(raw, battleId, baseUrl, bountiesRaw = null, auctionsRaw = null, lookups = null) {
+  const countries = lookups?.countries || {};
+  const atkCid = String(raw?.attackerCountryId || raw?.attacker?.countryId || "");
+  const defCid = String(raw?.defenderCountryId || raw?.defender?.countryId || "");
+  const atk = raw?.attackerCountry || raw?.attacker?.country || (atkCid && countries[atkCid]) || "ATK";
+  const def = raw?.defenderCountry || raw?.defender?.country || (defCid && countries[defCid]) || "DEF";
   const atkPts = Number(
     raw?.currentRound?.attackerPoints ?? raw?.attackerPoints ?? raw?.attackerScore ?? 0
   );
@@ -373,8 +376,6 @@ export function adaptLiveBattle(raw, battleId, baseUrl, bountiesRaw = null, auct
     sides[s].bounty_pool = Number(b.pool ?? b.moneyPool ?? 0);
   }
 
-  const atkCid = String(raw?.attackerCountryId || "");
-  const defCid = String(raw?.defenderCountryId || "");
   const auctionsLoaded = Boolean(auctionsRaw && !auctionsRaw.error && (Array.isArray(auctionsRaw) || Array.isArray(auctionsRaw.auctions)));
   const aList = auctionsLoaded ? (Array.isArray(auctionsRaw) ? auctionsRaw : auctionsRaw.auctions) : [];
   for (const a of aList) {
@@ -795,12 +796,13 @@ export class WareraApiClient {
       return demo;
     }
 
-    const [raw, bountiesRaw, auctionsRaw] = await Promise.all([
+    const [raw, bountiesRaw, auctionsRaw, lookups] = await Promise.all([
       this._fetchJson(`${baseUrl}/api/battle/${encodeURIComponent(effectiveKey)}`),
       this._fetchJson(`${baseUrl}/api/bounties`).catch(() => null),
-      this._fetchJson(`${baseUrl}/api/auctions`).catch(() => null)
+      this._fetchJson(`${baseUrl}/api/auctions`).catch(() => null),
+      this._getLookups(baseUrl).catch(() => null)
     ]);
-    const adapted = adaptLiveBattle(raw, effectiveKey, baseUrl, bountiesRaw, auctionsRaw);
+    const adapted = adaptLiveBattle(raw, effectiveKey, baseUrl, bountiesRaw, auctionsRaw, lookups);
     this.cache.set(cacheKey, adapted, CACHE_TTL_MS.battle);
     return adapted;
   }
