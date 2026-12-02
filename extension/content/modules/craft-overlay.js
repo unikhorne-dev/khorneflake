@@ -89,6 +89,7 @@ export class CraftOverlayModule {
     /** @type {HTMLElement[]} */
     this.mountedHosts = [];
     this.dialogSummaryHost = null;
+    this.dialogSummaryBar = null;
     this.boundDialog = null;
     this.selectedCode = null;
     this.lastRarity = null;
@@ -101,6 +102,7 @@ export class CraftOverlayModule {
     if (this.dialogSummaryHost) {
       this.dialogSummaryHost.remove();
       this.dialogSummaryHost = null;
+      this.dialogSummaryBar = null;
     }
     this.boundDialog = null;
     this.selectedCode = null;
@@ -202,9 +204,11 @@ export class CraftOverlayModule {
       shadow.appendChild(bar);
       dialog.appendChild(host);
       this.dialogSummaryHost = host;
+      this.dialogSummaryBar = bar;
     }
 
-    const bar = this.dialogSummaryHost.shadowRoot.querySelector(".we-craft-summary");
+    const bar = this.dialogSummaryBar;
+    if (!bar) return;
     bar.innerHTML = `
       <span class="we-bar__brand">${escapeHtml(sel.title)}</span>
       ${
@@ -246,6 +250,7 @@ export class CraftOverlayModule {
     if (!dialog && this.dialogSummaryHost) {
       this.dialogSummaryHost.remove();
       this.dialogSummaryHost = null;
+      this.dialogSummaryBar = null;
       this.boundDialog = null;
       this.selectedCode = null;
       this.lastRarity = null;

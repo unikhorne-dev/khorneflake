@@ -26,7 +26,8 @@ import {
 } from "../extension/shared/api-client.js";
 import {
   formatCraftSummary,
-  resolveCraftSelection
+  resolveCraftSelection,
+  CraftOverlayModule
 } from "../extension/content/modules/craft-overlay.js";
 import { formatMarketSummary } from "../extension/content/modules/market-overlay.js";
 import {
@@ -671,6 +672,59 @@ test("update-checker vergleicht SemVer sauber und erkennt neue Versionen von /ex
   assert.equal(info.updateAvailable, true);
   assert.equal(info.latestVersion, "0.3.0");
   assert.equal(info.downloadUrl, "https://warera.unikhorne.dev/extension");
+});
+
+test("CraftOverlayModule arbeitet mit geschlossenem Shadow Root (shadowRoot === null)", () => {
+  const origDoc = globalThis.document;
+  const createdChildren = [];
+  const makeNode = (tag) => {
+    const node = {
+      tagName: tag.toUpperCase(),
+      dataset: {},
+      className: "",
+      innerHTML: "",
+      textContent: "",
+      style: {},
+      children: [],
+      shadowRoot: null, // mode: "closed"
+      appendChild(c) {
+        this.children.push(c);
+        return c;
+      },
+      attachShadow({ mode }) {
+        assert.equal(mode, "closed");
+        const sr = {
+          adoptedStyleSheets: [],
+          children: [],
+          appendChild(c) {
+            this.children.push(c);
+            return c;
+          }
+        };
+        return sr;
+      }
+    };
+    return node;
+  };
+  globalThis.document = { createElement: makeNode };
+  try {
+    const fakeDialog = {
+      textContent: "Herstellen Legendary",
+      querySelectorAll: () => [],
+      contains: (c) => createdChildren.includes(c),
+      appendChild: (c) => createdChildren.push(c)
+    };
+    const mod = new CraftOverlayModule();
+    mod._renderOrUpdateDialogSummary(fakeDialog, {
+      items: { legendary: { name: "Legendary", craft_cost: 100, market_price: 120, margin: 20, margin_pct: 20 } },
+      floors: { legendary: { floor_btc: 80 } }
+    });
+    assert.ok(mod.dialogSummaryBar);
+    assert.ok(mod.dialogSummaryBar.innerHTML.includes("LEGENDARY"));
+    assert.equal(mod.dialogSummaryHost.shadowRoot, null);
+  } finally {
+    globalThis.document = origDoc;
+  }
 });
 
 test("buildPackages erzeugt valide Chrome- und Firefox-Pakete in dist/", () => {

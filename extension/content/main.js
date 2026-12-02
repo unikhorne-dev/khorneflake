@@ -185,6 +185,14 @@ class WareraOverlayController {
     } · Mode: <code>${escapeHtml(this.settings.dataMode)}</code>`;
   }
 
+  async _safeRun(label, fn) {
+    try {
+      await fn();
+    } catch (err) {
+      console.warn(`[Khorneflake] Modul ${label} Fehler:`, err);
+    }
+  }
+
   async _rescanCurrentRoute() {
     if (this._rescanning || document.hidden) return;
     this._rescanning = true;
@@ -193,35 +201,35 @@ class WareraOverlayController {
       const m = this.settings?.modules || {};
 
       if ((route.type === "craft" || route.type === "inventory") && m.craftOverlay) {
-        await this.craftOverlay.render();
+        await this._safeRun("craft", () => this.craftOverlay.render());
       }
       if (route.type === "craft" && m.workforceOverlay) {
-        await this.workforceOverlay.render(this.settings);
+        await this._safeRun("workforce", () => this.workforceOverlay.render(this.settings));
       }
       if ((route.type === "inventory" || route.type === "market") && m.scrapOverlay) {
-        await this.scrapOverlay.render();
+        await this._safeRun("scrap", () => this.scrapOverlay.render());
       }
       if (m.marketOverlay && document.querySelector('div[role="dialog"]')) {
-        this.caseOddsOverlay.render();
+        await this._safeRun("caseOdds", () => this.caseOddsOverlay.render());
       }
       if (m.battleOverlay && route.type === "battlesList") {
-        await this.auctionsOverlay.render();
+        await this._safeRun("auctions", () => this.auctionsOverlay.render());
       }
       if (m.lootRadarOverlay && route.type === "battlesList") {
-        await this.lootRadarOverlay.render();
+        await this._safeRun("lootRadar", () => this.lootRadarOverlay.render());
       }
       if (route.type === "market" && m.marketOverlay) {
-        await this.marketOverlay.render();
+        await this._safeRun("market", () => this.marketOverlay.render());
       } else if (route.type === "battle" && m.battleOverlay) {
         if (!this.battleOverlay.host) {
-          await this.battleOverlay.render(route.key);
+          await this._safeRun("battle", () => this.battleOverlay.render(route.key));
         } else {
-          this.battleOverlay.checkEquipmentChange(route.key);
+          await this._safeRun("battleEquip", () => this.battleOverlay.checkEquipmentChange(route.key));
         }
       } else if (route.type === "unit" && m.musterOverlay && !this.musterOverlay.host) {
-        await this.musterOverlay.render(route.key);
+        await this._safeRun("muster", () => this.musterOverlay.render(route.key));
       } else if (route.type === "profile" && m.playerOverlay && !this.playerOverlay.profileHost) {
-        await this.playerOverlay.renderProfileBar(route.key);
+        await this._safeRun("profile", () => this.playerOverlay.renderProfileBar(route.key));
       }
     } finally {
       this._rescanning = false;
@@ -254,23 +262,23 @@ class WareraOverlayController {
     }
 
     if (route.type === "profile" && m.playerOverlay) {
-      await this.playerOverlay.renderProfileBar(route.key);
+      await this._safeRun("profile", () => this.playerOverlay.renderProfileBar(route.key));
     } else if (route.type === "inventory") {
-      if (m.craftOverlay) await this.craftOverlay.render();
-      if (m.scrapOverlay) await this.scrapOverlay.render();
+      if (m.craftOverlay) await this._safeRun("craft", () => this.craftOverlay.render());
+      if (m.scrapOverlay) await this._safeRun("scrap", () => this.scrapOverlay.render());
     } else if (route.type === "unit" && m.musterOverlay) {
-      await this.musterOverlay.render(route.key);
+      await this._safeRun("muster", () => this.musterOverlay.render(route.key));
     } else if (route.type === "battle" && m.battleOverlay) {
-      await this.battleOverlay.render(route.key);
+      await this._safeRun("battle", () => this.battleOverlay.render(route.key));
     } else if (route.type === "battlesList") {
-      if (m.battleOverlay) await this.auctionsOverlay.render();
-      if (m.lootRadarOverlay) await this.lootRadarOverlay.render();
+      if (m.battleOverlay) await this._safeRun("auctions", () => this.auctionsOverlay.render());
+      if (m.lootRadarOverlay) await this._safeRun("lootRadar", () => this.lootRadarOverlay.render());
     } else if (route.type === "craft") {
-      if (m.craftOverlay) await this.craftOverlay.render();
-      if (m.workforceOverlay) await this.workforceOverlay.render(this.settings);
+      if (m.craftOverlay) await this._safeRun("craft", () => this.craftOverlay.render());
+      if (m.workforceOverlay) await this._safeRun("workforce", () => this.workforceOverlay.render(this.settings));
     } else if (route.type === "market") {
-      if (m.marketOverlay) await this.marketOverlay.render();
-      if (m.scrapOverlay) await this.scrapOverlay.render();
+      if (m.marketOverlay) await this._safeRun("market", () => this.marketOverlay.render());
+      if (m.scrapOverlay) await this._safeRun("scrap", () => this.scrapOverlay.render());
     }
   }
 }
