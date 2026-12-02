@@ -556,17 +556,38 @@ export function adaptLiveLootRadar(raw) {
   };
 }
 
+export const ERROR_CACHE_TTL_MS = 30_000;
+
 export class WareraApiClient {
   /**
-   * @param {{ fetchImpl?: typeof fetch, cache?: TtlCache }} [opts]
+   * @param {{ fetchImpl?: typeof fetch, cache?: TtlCache, errorTtlMs?: number }} [opts]
    */
   constructor(opts = {}) {
     this.fetchImpl = opts.fetchImpl || globalThis.fetch?.bind(globalThis);
     this.cache = opts.cache || new TtlCache();
+    this.errorTtlMs = Number(opts.errorTtlMs ?? ERROR_CACHE_TTL_MS);
+    /** @type {Map<string, { error: Error, expiresAt: number }>} */
+    this.errorCache = new Map();
   }
 
   clearCache() {
     this.cache.clear();
+    this.errorCache.clear();
+  }
+
+  async _withErrorCache(cacheKey, fn, ttlMs = this.errorTtlMs) {
+    const prev = this.errorCache.get(cacheKey);
+    if (prev && Date.now() < prev.expiresAt) {
+      throw prev.error;
+    }
+    try {
+      const value = await fn();
+      this.errorCache.delete(cacheKey);
+      return value;
+    } catch (err) {
+      this.errorCache.set(cacheKey, { error: err, expiresAt: Date.now() + ttlMs });
+      throw err;
+    }
   }
 
   _resolveMode(settings) {
@@ -618,15 +639,17 @@ export class WareraApiClient {
       return demo;
     }
 
-    const raw = await this._fetchJson(
-      `${baseUrl}/api/me?name=${encodeURIComponent(effectiveKey)}&lang=${apiLang}`
-    );
-    if (raw?.ok === false) {
-      throw new Error(raw.error || "Spieler nicht in /api/me gefunden");
-    }
-    const adapted = adaptLiveMe(raw, baseUrl, displayName);
-    this.cache.set(cacheKey, adapted, CACHE_TTL_MS.me);
-    return adapted;
+    return this._withErrorCache(cacheKey, async () => {
+      const raw = await this._fetchJson(
+        `${baseUrl}/api/me?name=${encodeURIComponent(effectiveKey)}&lang=${apiLang}`
+      );
+      if (raw?.ok === false) {
+        throw new Error(raw.error || "Spieler nicht in /api/me gefunden");
+      }
+      const adapted = adaptLiveMe(raw, baseUrl, displayName);
+      this.cache.set(cacheKey, adapted, CACHE_TTL_MS.me);
+      return adapted;
+    });
   }
 
   async _getLookups(baseUrl) {
@@ -688,36 +711,39 @@ export class WareraApiClient {
       return { players: result, source: "demo" };
     }
 
-    const lookups = await this._getLookups(baseUrl);
-    const hexIds = missing.filter((k) => HEX_ID_RE.test(k));
-    const namedKeys = missing.filter((k) => !HEX_ID_RE.test(k));
+    const batchErrKey = `playersBatch:${mode}:${missing.map((k) => k.toLowerCase()).sort().join(",")}`;
+    return this._withErrorCache(batchErrKey, async () => {
+      const lookups = await this._getLookups(baseUrl);
+      const hexIds = missing.filter((k) => HEX_ID_RE.test(k));
+      const namedKeys = missing.filter((k) => !HEX_ID_RE.test(k));
 
-    if (hexIds.length > 0) {
-      const batchRaw = await this._fetchJson(`${baseUrl}/api/users/batch`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ids: hexIds })
-      });
-      for (const u of batchRaw?.users || []) {
-        const adapted = adaptLiveUser(u, baseUrl, lookups);
-        if (!adapted?.id) continue;
-        this.cache.set(`player:${mode}:${adapted.id.toLowerCase()}`, adapted, CACHE_TTL_MS.player);
-        result[adapted.id] = adapted;
-      }
-    }
-
-    for (const nameKey of namedKeys) {
-      const pRaw = await this._fetchJson(`${baseUrl}/api/player?name=${encodeURIComponent(nameKey)}`);
-      if (pRaw?.ok !== false) {
-        const adapted = adaptLiveUser(pRaw, baseUrl, lookups);
-        if (adapted) {
-          this.cache.set(`player:${mode}:${nameKey.toLowerCase()}`, adapted, CACHE_TTL_MS.player);
-          result[nameKey] = adapted;
+      if (hexIds.length > 0) {
+        const batchRaw = await this._fetchJson(`${baseUrl}/api/users/batch`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ids: hexIds })
+        });
+        for (const u of batchRaw?.users || []) {
+          const adapted = adaptLiveUser(u, baseUrl, lookups);
+          if (!adapted?.id) continue;
+          this.cache.set(`player:${mode}:${adapted.id.toLowerCase()}`, adapted, CACHE_TTL_MS.player);
+          result[adapted.id] = adapted;
         }
       }
-    }
 
-    return { players: result, source: "live" };
+      for (const nameKey of namedKeys) {
+        const pRaw = await this._fetchJson(`${baseUrl}/api/player?name=${encodeURIComponent(nameKey)}`);
+        if (pRaw?.ok !== false) {
+          const adapted = adaptLiveUser(pRaw, baseUrl, lookups);
+          if (adapted) {
+            this.cache.set(`player:${mode}:${nameKey.toLowerCase()}`, adapted, CACHE_TTL_MS.player);
+            result[nameKey] = adapted;
+          }
+        }
+      }
+
+      return { players: result, source: "live" };
+    });
   }
 
   async getCraft(settings) {
@@ -734,10 +760,12 @@ export class WareraApiClient {
       return demo;
     }
 
-    const raw = await this._fetchJson(`${baseUrl}/api/craft`);
-    const adapted = adaptLiveCraft(raw, baseUrl);
-    this.cache.set(cacheKey, adapted, CACHE_TTL_MS.craft);
-    return adapted;
+    return this._withErrorCache(cacheKey, async () => {
+      const raw = await this._fetchJson(`${baseUrl}/api/craft`);
+      const adapted = adaptLiveCraft(raw, baseUrl);
+      this.cache.set(cacheKey, adapted, CACHE_TTL_MS.craft);
+      return adapted;
+    });
   }
 
   async getMuster(unitKey, settings) {
@@ -759,10 +787,12 @@ export class WareraApiClient {
       return demo;
     }
 
-    const raw = await this._fetchJson(`${baseUrl}/api/mu/${encodeURIComponent(effectiveKey)}`);
-    const adapted = adaptLiveMuster(raw, effectiveKey, baseUrl);
-    this.cache.set(cacheKey, adapted, CACHE_TTL_MS.muster);
-    return adapted;
+    return this._withErrorCache(cacheKey, async () => {
+      const raw = await this._fetchJson(`${baseUrl}/api/mu/${encodeURIComponent(effectiveKey)}`);
+      const adapted = adaptLiveMuster(raw, effectiveKey, baseUrl);
+      this.cache.set(cacheKey, adapted, CACHE_TTL_MS.muster);
+      return adapted;
+    });
   }
 
   async getMarket(settings) {
@@ -779,13 +809,15 @@ export class WareraApiClient {
       return demo;
     }
 
-    const [boardRaw, casesRaw] = await Promise.all([
-      this._fetchJson(`${baseUrl}/api/market/board`),
-      this._fetchJson(`${baseUrl}/api/cases/ev`).catch(() => ({ cases: [] }))
-    ]);
-    const adapted = adaptLiveMarket(boardRaw, casesRaw, baseUrl);
-    this.cache.set(cacheKey, adapted, CACHE_TTL_MS.market);
-    return adapted;
+    return this._withErrorCache(cacheKey, async () => {
+      const [boardRaw, casesRaw] = await Promise.all([
+        this._fetchJson(`${baseUrl}/api/market/board`),
+        this._fetchJson(`${baseUrl}/api/cases/ev`).catch(() => ({ cases: [] }))
+      ]);
+      const adapted = adaptLiveMarket(boardRaw, casesRaw, baseUrl);
+      this.cache.set(cacheKey, adapted, CACHE_TTL_MS.market);
+      return adapted;
+    });
   }
 
   async getBattle(battleId, settings) {
@@ -807,15 +839,17 @@ export class WareraApiClient {
       return demo;
     }
 
-    const [raw, bountiesRaw, auctionsRaw, lookups] = await Promise.all([
-      this._fetchJson(`${baseUrl}/api/battle/${encodeURIComponent(effectiveKey)}`),
-      this._fetchJson(`${baseUrl}/api/bounties`).catch(() => null),
-      this._fetchJson(`${baseUrl}/api/auctions`).catch(() => null),
-      this._getLookups(baseUrl).catch(() => null)
-    ]);
-    const adapted = adaptLiveBattle(raw, effectiveKey, baseUrl, bountiesRaw, auctionsRaw, lookups);
-    this.cache.set(cacheKey, adapted, CACHE_TTL_MS.battle);
-    return adapted;
+    return this._withErrorCache(cacheKey, async () => {
+      const [raw, bountiesRaw, auctionsRaw, lookups] = await Promise.all([
+        this._fetchJson(`${baseUrl}/api/battle/${encodeURIComponent(effectiveKey)}`),
+        this._fetchJson(`${baseUrl}/api/bounties`).catch(() => null),
+        this._fetchJson(`${baseUrl}/api/auctions`).catch(() => null),
+        this._getLookups(baseUrl).catch(() => null)
+      ]);
+      const adapted = adaptLiveBattle(raw, effectiveKey, baseUrl, bountiesRaw, auctionsRaw, lookups);
+      this.cache.set(cacheKey, adapted, CACHE_TTL_MS.battle);
+      return adapted;
+    });
   }
 
   async getFightCost(userId, settings, forceRefresh = false) {
@@ -841,16 +875,18 @@ export class WareraApiClient {
       throw new Error("24-Hex Spieler-ID für /api/war/fight-cost benötigt");
     }
 
-    const freshParam = forceRefresh ? "&fresh=1" : "";
-    const raw = await this._fetchJson(
-      `${baseUrl}/api/war/fight-cost?id=${encodeURIComponent(uid)}${freshParam}`
-    );
-    if (raw?.ready === false) {
-      throw new Error(raw.error || raw.reason || "Fight-Cost nicht verfügbar");
-    }
-    const adapted = adaptLiveFightCost(raw, uid);
-    this.cache.set(cacheKey, adapted, CACHE_TTL_MS.fightCost);
-    return adapted;
+    return this._withErrorCache(cacheKey, async () => {
+      const freshParam = forceRefresh ? "&fresh=1" : "";
+      const raw = await this._fetchJson(
+        `${baseUrl}/api/war/fight-cost?id=${encodeURIComponent(uid)}${freshParam}`
+      );
+      if (raw?.ready === false) {
+        throw new Error(raw.error || raw.reason || "Fight-Cost nicht verfügbar");
+      }
+      const adapted = adaptLiveFightCost(raw, uid);
+      this.cache.set(cacheKey, adapted, CACHE_TTL_MS.fightCost);
+      return adapted;
+    });
   }
 
   async getWorkforceMoves(playerQuery, settings) {
@@ -872,13 +908,32 @@ export class WareraApiClient {
       throw new Error("Kein Spieler erkannt");
     }
 
-    try {
-      const raw = await this._fetchJson(
-        `${baseUrl}/api/wirtschaft/moves?q=${encodeURIComponent(q)}`
-      );
-      if (raw?.ready === false) {
-        if (raw.error === "no_employees") {
-          return {
+    return this._withErrorCache(cacheKey, async () => {
+      try {
+        const raw = await this._fetchJson(
+          `${baseUrl}/api/wirtschaft/moves?q=${encodeURIComponent(q)}`
+        );
+        if (raw?.ready === false) {
+          if (raw.error === "no_employees") {
+            const noEmp = {
+              source: "live",
+              status: "no_employees",
+              moves: [],
+              gain_day: 0,
+              gain_horizon: 0,
+              url: `${baseUrl}/economy?player=${encodeURIComponent(q)}`
+            };
+            this.cache.set(cacheKey, noEmp, this.errorTtlMs);
+            return noEmp;
+          }
+          throw new Error(raw.error || "Keine Umverteilung verfügbar");
+        }
+        const adapted = { ...adaptLiveWorkforceMoves(raw, q, baseUrl), status: "ok" };
+        this.cache.set(cacheKey, adapted, CACHE_TTL_MS.workforce);
+        return adapted;
+      } catch (err) {
+        if (err?.status === 404 && err?.body?.error === "no_employees") {
+          const noEmp = {
             source: "live",
             status: "no_employees",
             moves: [],
@@ -886,36 +941,25 @@ export class WareraApiClient {
             gain_horizon: 0,
             url: `${baseUrl}/economy?player=${encodeURIComponent(q)}`
           };
+          this.cache.set(cacheKey, noEmp, this.errorTtlMs);
+          return noEmp;
         }
-        throw new Error(raw.error || "Keine Umverteilung verfuegbar");
+        if (err?.status === 429) {
+          const limited = {
+            source: "live",
+            status: "rate_limited",
+            retryAfter: Number(err?.body?.refresh_wait_s || 15),
+            moves: [],
+            gain_day: 0,
+            gain_horizon: 0,
+            url: `${baseUrl}/economy?player=${encodeURIComponent(q)}`
+          };
+          this.cache.set(cacheKey, limited, this.errorTtlMs);
+          return limited;
+        }
+        throw err;
       }
-      const adapted = { ...adaptLiveWorkforceMoves(raw, q, baseUrl), status: "ok" };
-      this.cache.set(cacheKey, adapted, CACHE_TTL_MS.workforce);
-      return adapted;
-    } catch (err) {
-      if (err?.status === 404 && err?.body?.error === "no_employees") {
-        return {
-          source: "live",
-          status: "no_employees",
-          moves: [],
-          gain_day: 0,
-          gain_horizon: 0,
-          url: `${baseUrl}/economy?player=${encodeURIComponent(q)}`
-        };
-      }
-      if (err?.status === 429) {
-        return {
-          source: "live",
-          status: "rate_limited",
-          retryAfter: Number(err?.body?.refresh_wait_s || 15),
-          moves: [],
-          gain_day: 0,
-          gain_horizon: 0,
-          url: `${baseUrl}/economy?player=${encodeURIComponent(q)}`
-        };
-      }
-      throw err;
-    }
+    });
   }
 
   async getPlayerContracts(userId, settings) {
@@ -934,15 +978,17 @@ export class WareraApiClient {
       return { source: "live", rows: [] };
     }
 
-    const raw = await this._fetchJson(
-      `${baseUrl}/api/contracts?q=${encodeURIComponent(uid)}`
-    );
-    if (raw?.ready === false) {
-      return { source: "live", rows: [] };
-    }
-    const adapted = adaptLiveContracts(raw);
-    this.cache.set(cacheKey, adapted, CACHE_TTL_MS.contracts);
-    return adapted;
+    return this._withErrorCache(cacheKey, async () => {
+      const raw = await this._fetchJson(
+        `${baseUrl}/api/contracts?q=${encodeURIComponent(uid)}`
+      );
+      if (raw?.ready === false) {
+        return { source: "live", rows: [] };
+      }
+      const adapted = adaptLiveContracts(raw);
+      this.cache.set(cacheKey, adapted, CACHE_TTL_MS.contracts);
+      return adapted;
+    });
   }
 
   async getLootRadar(settings) {
@@ -967,12 +1013,14 @@ export class WareraApiClient {
       };
     }
 
-    const raw = await this._fetchJson(`${baseUrl}/api/loot`);
-    if (raw?.ok === false) {
-      throw new Error(raw.error || "Loot-Radar nicht verfuegbar");
-    }
-    const adapted = adaptLiveLootRadar(raw);
-    this.cache.set(cacheKey, adapted, CACHE_TTL_MS.loot);
-    return adapted;
+    return this._withErrorCache(cacheKey, async () => {
+      const raw = await this._fetchJson(`${baseUrl}/api/loot`);
+      if (raw?.ok === false) {
+        throw new Error(raw.error || "Loot-Radar nicht verfügbar");
+      }
+      const adapted = adaptLiveLootRadar(raw);
+      this.cache.set(cacheKey, adapted, CACHE_TTL_MS.loot);
+      return adapted;
+    });
   }
 }

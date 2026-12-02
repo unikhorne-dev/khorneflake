@@ -1099,6 +1099,39 @@ test("Loot-Radar sendet userId (nicht detectedId) an background.js und formatier
   setActiveLang("de");
 });
 
+test("WareraApiClient merkt Serverfehler (503) und Workforce 404/429 mindestens 30s ohne Dauer-Retries", async () => {
+  let craftCalls = 0;
+  let marketCalls = 0;
+  let wfCalls = 0;
+  const client = new WareraApiClient({
+    fetchImpl: async (url) => {
+      if (url.includes("/api/craft")) {
+        craftCalls += 1;
+        return { ok: false, status: 503, json: async () => ({ error: "upstream down" }) };
+      }
+      if (url.includes("/api/market/board") || url.includes("/api/cases/ev")) {
+        marketCalls += 1;
+        return { ok: false, status: 503, json: async () => ({ error: "upstream down" }) };
+      }
+      if (url.includes("/api/wirtschaft/moves")) {
+        wfCalls += 1;
+        return { ok: false, status: 404, json: async () => ({ error: "no_employees" }) };
+      }
+      return { ok: false, status: 503, json: async () => ({ error: "down" }) };
+    }
+  });
+  const live = { dataMode: "live" };
+  for (let i = 0; i < 5; i += 1) {
+    await assert.rejects(() => client.getCraft(live));
+    await assert.rejects(() => client.getMarket(live));
+    const wf = await client.getWorkforceMoves("SoloPlayer", live);
+    assert.equal(wf.status, "no_employees");
+  }
+  assert.equal(craftCalls, 1);
+  assert.equal(marketCalls, 2); // 1x board + 1x cases/ev beim ersten Versuch, danach 0
+  assert.equal(wfCalls, 1);
+});
+
 test("Kisten-Bilanz erkennt rote Kisten ohne Common und liest echte Zaehler statt Prozentwerte", () => {
   // Rote Kiste (Case 2 / Elite): kein Common, startet bei Uncommon 50%
   const redText =
