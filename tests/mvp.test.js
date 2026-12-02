@@ -64,6 +64,7 @@ import { resolveLang, setActiveLang, tr } from "../extension/shared/i18n.js";
 import { buildPackages } from "../scripts/build-packages.mjs";
 import { buildUserscript } from "../scripts/build-userscript.mjs";
 import { verifyPackageParity } from "../scripts/verify-packages.mjs";
+import { packageZips, listZipEntryNames } from "../scripts/package-zip.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "..");
@@ -853,6 +854,18 @@ test("CI-Workflow pinnt alle Actions auf volle 40-Hex-SHAs und enthaelt kein dop
   assert.ok(usesLines.length >= 5);
   for (const line of usesLines) {
     assert.match(line, /@[0-9a-f]{40}/, `Action nicht auf Commit-SHA gepinnt: ${line}`);
+  }
+});
+
+test("packageZips schreibt ausschliesslich POSIX-Schraegstriche (/) ohne Backslashes", () => {
+  const { chromeZip, firefoxZip } = packageZips();
+  for (const zipPath of [chromeZip, firefoxZip]) {
+    const names = listZipEntryNames(zipPath);
+    assert.ok(names.includes("manifest.json"), `manifest.json fehlt im Root von ${zipPath}`);
+    assert.ok(names.includes("content/main.js"), `content/main.js fehlt in ${zipPath}`);
+    for (const n of names) {
+      assert.ok(!n.includes("\\"), `Backslash im ZIP-Pfad gefunden: ${n}`);
+    }
   }
 });
 
