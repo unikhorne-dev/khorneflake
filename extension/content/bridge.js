@@ -25,10 +25,11 @@ function getLocalSettings() {
   try {
     const raw = localStorage.getItem(storageKey);
     const saved = raw ? JSON.parse(raw) : {};
+    const rawMode = saved.dataMode || defaultMode;
     return {
       ...DEFAULT_SETTINGS,
-      dataMode: defaultMode,
       ...saved,
+      dataMode: rawMode === "demo" ? "demo" : "live",
       modules: {
         ...DEFAULT_SETTINGS.modules,
         ...(saved.modules || {})

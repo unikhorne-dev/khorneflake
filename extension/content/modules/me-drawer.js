@@ -18,9 +18,9 @@ export class MeDrawerModule {
   detectLoggedInPlayer(fallbackName) {
     const detected = detectCurrentPlayerFromDom(document);
     // Primär die eindeutige 24-Hex-Spieler-ID aus /user/<id>/inventory verwenden,
-    // Name als lesbares Label und Fallback behalten.
-    const key = detected.id || detected.name || fallbackName || "Unikhorne";
-    const displayName = detected.name || fallbackName || detected.id || "Unikhorne";
+    // Name als lesbares Label und optionaler Fallback (niemals fremder Default-Name).
+    const key = detected.id || detected.name || fallbackName || "";
+    const displayName = detected.name || fallbackName || detected.id || "";
     return { key, displayName };
   }
 
@@ -121,7 +121,11 @@ export class MeDrawerModule {
     if (!body) return;
 
     const { key: playerKey, displayName } = this.detectLoggedInPlayer(this._settings?.playerName);
-    body.innerHTML = `<div class="we-card">Lade Daten fuer <strong>${escapeHtml(displayName)}</strong>...</div>`;
+    if (!playerKey) {
+      body.innerHTML = `<div class="we-card"><div class="we-alert we-alert--info">${escapeHtml(tr("Kein Spieler erkannt. Bitte im Spiel anmelden oder Namen im Popup eintragen.", "No player detected. Please sign in or set your name in the popup."))}</div></div>`;
+      return;
+    }
+    body.innerHTML = `<div class="we-card">${escapeHtml(tr("Lade Daten fuer", "Loading data for"))} <strong>${escapeHtml(displayName)}</strong>...</div>`;
 
     try {
       const [data, updateInfo] = await Promise.all([

@@ -67,10 +67,9 @@ export const ROLE_PRESETS = {
 };
 
 export const DEFAULT_SETTINGS = {
-  // 'hybrid' = Live-API versuchen, bei Fehler/404 automatisch auf Demo-Daten fallen
-  // 'demo'   = immer lokale Demo-Daten (ideal fuer Vorfuehrung ohne Backend-Deploy)
-  // 'live'   = nur echte Daten von warera.unikhorne.dev
-  dataMode: "hybrid",
+  // 'live' = echte Daten von warera.unikhorne.dev (Standard)
+  // 'demo' = lokale Demo-Daten (nur bewusst gewaehlt und als DEMO markiert)
+  dataMode: "live",
   language: "auto",
   playerName: "",
   debugMode: false,

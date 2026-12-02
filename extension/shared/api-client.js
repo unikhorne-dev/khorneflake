@@ -538,6 +538,10 @@ export class WareraApiClient {
     this.cache.clear();
   }
 
+  _resolveMode(settings) {
+    return settings?.dataMode === "demo" ? "demo" : "live";
+  }
+
   async _fetchJson(url, options = {}) {
     if (!this.fetchImpl) {
       throw new Error("fetch ist nicht verfuegbar");
@@ -549,44 +553,48 @@ export class WareraApiClient {
     };
     const res = await this.fetchImpl(url, { ...options, headers });
     if (!res.ok) {
-      throw new Error(`HTTP ${res.status} fuer ${url}`);
+      let body = null;
+      try {
+        body = await res.json();
+      } catch {
+        // ignore non-JSON error body
+      }
+      const err = new Error(body?.error || `HTTP ${res.status} fuer ${url}`);
+      err.status = res.status;
+      err.body = body;
+      throw err;
     }
     return res.json();
   }
 
   async getMe(playerKey, settings, displayName = null) {
-    const mode = settings?.dataMode || "hybrid";
+    const mode = this._resolveMode(settings);
     const baseUrl = (settings?.apiBaseUrl || API_BASE_URL).replace(/\/$/, "");
-    const key = String(playerKey || settings?.playerName || "Unikhorne").trim();
-    const cacheKey = `me:${mode}:${key.toLowerCase()}`;
+    const key = String(playerKey || settings?.playerName || "").trim();
+    if (mode !== "demo" && !key) {
+      throw new Error("Kein Spieler erkannt");
+    }
+    const effectiveKey = key || "demo";
+    const cacheKey = `me:${mode}:${effectiveKey.toLowerCase()}`;
 
     const cached = this.cache.get(cacheKey);
     if (cached.hit && !cached.stale) return cached.value;
 
     if (mode === "demo") {
-      const demo = getMockMe(key, displayName);
+      const demo = getMockMe(effectiveKey, displayName);
       this.cache.set(cacheKey, demo, CACHE_TTL_MS.me);
       return demo;
     }
 
-    try {
-      const raw = await this._fetchJson(
-        `${baseUrl}/api/me?name=${encodeURIComponent(key)}&lang=de`
-      );
-      if (raw?.ok === false) {
-        throw new Error(raw.error || "Spieler nicht in /api/me gefunden");
-      }
-      const adapted = adaptLiveMe(raw, baseUrl, displayName);
-      this.cache.set(cacheKey, adapted, CACHE_TTL_MS.me);
-      return adapted;
-    } catch (err) {
-      if (mode === "hybrid") {
-        const fallback = { ...getMockMe(key, displayName), fallbackReason: err.message };
-        this.cache.set(cacheKey, fallback, CACHE_TTL_MS.me);
-        return fallback;
-      }
-      throw err;
+    const raw = await this._fetchJson(
+      `${baseUrl}/api/me?name=${encodeURIComponent(effectiveKey)}&lang=de`
+    );
+    if (raw?.ok === false) {
+      throw new Error(raw.error || "Spieler nicht in /api/me gefunden");
     }
+    const adapted = adaptLiveMe(raw, baseUrl, displayName);
+    this.cache.set(cacheKey, adapted, CACHE_TTL_MS.me);
+    return adapted;
   }
 
   async _getLookups(baseUrl) {
@@ -618,7 +626,7 @@ export class WareraApiClient {
   }
 
   async getPlayersBatch(rawKeys, settings) {
-    const mode = settings?.dataMode || "hybrid";
+    const mode = this._resolveMode(settings);
     const baseUrl = (settings?.apiBaseUrl || API_BASE_URL).replace(/\/$/, "");
     const uniqueKeys = [...new Set((rawKeys || []).map((k) => String(k || "").trim()).filter(Boolean))].slice(0, 30);
 
@@ -648,52 +656,40 @@ export class WareraApiClient {
       return { players: result, source: "demo" };
     }
 
-    try {
-      const lookups = await this._getLookups(baseUrl);
-      const hexIds = missing.filter((k) => HEX_ID_RE.test(k));
-      const namedKeys = missing.filter((k) => !HEX_ID_RE.test(k));
+    const lookups = await this._getLookups(baseUrl);
+    const hexIds = missing.filter((k) => HEX_ID_RE.test(k));
+    const namedKeys = missing.filter((k) => !HEX_ID_RE.test(k));
 
-      if (hexIds.length > 0) {
-        const batchRaw = await this._fetchJson(`${baseUrl}/api/users/batch`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ ids: hexIds })
-        });
-        for (const u of batchRaw?.users || []) {
-          const adapted = adaptLiveUser(u, baseUrl, lookups);
-          if (!adapted?.id) continue;
-          this.cache.set(`player:${mode}:${adapted.id.toLowerCase()}`, adapted, CACHE_TTL_MS.player);
-          result[adapted.id] = adapted;
-        }
+    if (hexIds.length > 0) {
+      const batchRaw = await this._fetchJson(`${baseUrl}/api/users/batch`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ids: hexIds })
+      });
+      for (const u of batchRaw?.users || []) {
+        const adapted = adaptLiveUser(u, baseUrl, lookups);
+        if (!adapted?.id) continue;
+        this.cache.set(`player:${mode}:${adapted.id.toLowerCase()}`, adapted, CACHE_TTL_MS.player);
+        result[adapted.id] = adapted;
       }
-
-      for (const nameKey of namedKeys) {
-        const pRaw = await this._fetchJson(`${baseUrl}/api/player?name=${encodeURIComponent(nameKey)}`);
-        if (pRaw?.ok !== false) {
-          const adapted = adaptLiveUser(pRaw, baseUrl, lookups);
-          if (adapted) {
-            this.cache.set(`player:${mode}:${nameKey.toLowerCase()}`, adapted, CACHE_TTL_MS.player);
-            result[nameKey] = adapted;
-          }
-        }
-      }
-
-      return { players: result, source: "live" };
-    } catch (err) {
-      if (mode === "hybrid") {
-        const fallback = getMockPlayersBatch(missing);
-        for (const [k, val] of Object.entries(fallback.players)) {
-          this.cache.set(`player:${mode}:${k.toLowerCase()}`, val, CACHE_TTL_MS.player);
-          result[k] = val;
-        }
-        return { players: result, source: "demo", fallbackReason: err.message };
-      }
-      throw err;
     }
+
+    for (const nameKey of namedKeys) {
+      const pRaw = await this._fetchJson(`${baseUrl}/api/player?name=${encodeURIComponent(nameKey)}`);
+      if (pRaw?.ok !== false) {
+        const adapted = adaptLiveUser(pRaw, baseUrl, lookups);
+        if (adapted) {
+          this.cache.set(`player:${mode}:${nameKey.toLowerCase()}`, adapted, CACHE_TTL_MS.player);
+          result[nameKey] = adapted;
+        }
+      }
+    }
+
+    return { players: result, source: "live" };
   }
 
   async getCraft(settings) {
-    const mode = settings?.dataMode || "hybrid";
+    const mode = this._resolveMode(settings);
     const baseUrl = (settings?.apiBaseUrl || API_BASE_URL).replace(/\/$/, "");
     const cacheKey = `craft:${mode}`;
 
@@ -706,53 +702,39 @@ export class WareraApiClient {
       return demo;
     }
 
-    try {
-      const raw = await this._fetchJson(`${baseUrl}/api/craft`);
-      const adapted = adaptLiveCraft(raw, baseUrl);
-      this.cache.set(cacheKey, adapted, CACHE_TTL_MS.craft);
-      return adapted;
-    } catch (err) {
-      if (mode === "hybrid") {
-        const fallback = { ...getMockCraft(), fallbackReason: err.message };
-        this.cache.set(cacheKey, fallback, CACHE_TTL_MS.craft);
-        return fallback;
-      }
-      throw err;
-    }
+    const raw = await this._fetchJson(`${baseUrl}/api/craft`);
+    const adapted = adaptLiveCraft(raw, baseUrl);
+    this.cache.set(cacheKey, adapted, CACHE_TTL_MS.craft);
+    return adapted;
   }
 
   async getMuster(unitKey, settings) {
-    const mode = settings?.dataMode || "hybrid";
+    const mode = this._resolveMode(settings);
     const baseUrl = (settings?.apiBaseUrl || API_BASE_URL).replace(/\/$/, "");
-    const key = String(unitKey || "iron-vanguard").trim();
-    const cacheKey = `muster:${mode}:${key.toLowerCase()}`;
+    const key = String(unitKey || "").trim();
+    if (mode !== "demo" && !key) {
+      throw new Error("Keine MU-ID angegeben");
+    }
+    const effectiveKey = key || "iron-vanguard";
+    const cacheKey = `muster:${mode}:${effectiveKey.toLowerCase()}`;
 
     const cached = this.cache.get(cacheKey);
     if (cached.hit && !cached.stale) return cached.value;
 
     if (mode === "demo") {
-      const demo = getMockMuster(key);
+      const demo = getMockMuster(effectiveKey);
       this.cache.set(cacheKey, demo, CACHE_TTL_MS.muster);
       return demo;
     }
 
-    try {
-      const raw = await this._fetchJson(`${baseUrl}/api/mu/${encodeURIComponent(key)}`);
-      const adapted = adaptLiveMuster(raw, key, baseUrl);
-      this.cache.set(cacheKey, adapted, CACHE_TTL_MS.muster);
-      return adapted;
-    } catch (err) {
-      if (mode === "hybrid") {
-        const fallback = { ...getMockMuster(key), fallbackReason: err.message };
-        this.cache.set(cacheKey, fallback, CACHE_TTL_MS.muster);
-        return fallback;
-      }
-      throw err;
-    }
+    const raw = await this._fetchJson(`${baseUrl}/api/mu/${encodeURIComponent(effectiveKey)}`);
+    const adapted = adaptLiveMuster(raw, effectiveKey, baseUrl);
+    this.cache.set(cacheKey, adapted, CACHE_TTL_MS.muster);
+    return adapted;
   }
 
   async getMarket(settings) {
-    const mode = settings?.dataMode || "hybrid";
+    const mode = this._resolveMode(settings);
     const baseUrl = (settings?.apiBaseUrl || API_BASE_URL).replace(/\/$/, "");
     const cacheKey = `market:${mode}`;
 
@@ -765,60 +747,46 @@ export class WareraApiClient {
       return demo;
     }
 
-    try {
-      const [boardRaw, casesRaw] = await Promise.all([
-        this._fetchJson(`${baseUrl}/api/market/board`),
-        this._fetchJson(`${baseUrl}/api/cases/ev`).catch(() => ({ cases: [] }))
-      ]);
-      const adapted = adaptLiveMarket(boardRaw, casesRaw, baseUrl);
-      this.cache.set(cacheKey, adapted, CACHE_TTL_MS.market);
-      return adapted;
-    } catch (err) {
-      if (mode === "hybrid") {
-        const fallback = { ...getMockMarket(), fallbackReason: err.message };
-        this.cache.set(cacheKey, fallback, CACHE_TTL_MS.market);
-        return fallback;
-      }
-      throw err;
-    }
+    const [boardRaw, casesRaw] = await Promise.all([
+      this._fetchJson(`${baseUrl}/api/market/board`),
+      this._fetchJson(`${baseUrl}/api/cases/ev`).catch(() => ({ cases: [] }))
+    ]);
+    const adapted = adaptLiveMarket(boardRaw, casesRaw, baseUrl);
+    this.cache.set(cacheKey, adapted, CACHE_TTL_MS.market);
+    return adapted;
   }
 
   async getBattle(battleId, settings) {
-    const mode = settings?.dataMode || "hybrid";
+    const mode = this._resolveMode(settings);
     const baseUrl = (settings?.apiBaseUrl || API_BASE_URL).replace(/\/$/, "");
-    const key = String(battleId || "east-front-42").trim();
-    const cacheKey = `battle:${mode}:${key.toLowerCase()}`;
+    const key = String(battleId || "").trim();
+    if (mode !== "demo" && !key) {
+      throw new Error("Keine Battle-ID angegeben");
+    }
+    const effectiveKey = key || "east-front-42";
+    const cacheKey = `battle:${mode}:${effectiveKey.toLowerCase()}`;
 
     const cached = this.cache.get(cacheKey);
     if (cached.hit && !cached.stale) return cached.value;
 
     if (mode === "demo") {
-      const demo = getMockBattle(key);
+      const demo = getMockBattle(effectiveKey);
       this.cache.set(cacheKey, demo, CACHE_TTL_MS.battle);
       return demo;
     }
 
-    try {
-      const [raw, bountiesRaw, auctionsRaw] = await Promise.all([
-        this._fetchJson(`${baseUrl}/api/battle/${encodeURIComponent(key)}`),
-        this._fetchJson(`${baseUrl}/api/bounties`).catch(() => null),
-        this._fetchJson(`${baseUrl}/api/auctions`).catch(() => null)
-      ]);
-      const adapted = adaptLiveBattle(raw, key, baseUrl, bountiesRaw, auctionsRaw);
-      this.cache.set(cacheKey, adapted, CACHE_TTL_MS.battle);
-      return adapted;
-    } catch (err) {
-      if (mode === "hybrid") {
-        const fallback = { ...getMockBattle(key), fallbackReason: err.message };
-        this.cache.set(cacheKey, fallback, CACHE_TTL_MS.battle);
-        return fallback;
-      }
-      throw err;
-    }
+    const [raw, bountiesRaw, auctionsRaw] = await Promise.all([
+      this._fetchJson(`${baseUrl}/api/battle/${encodeURIComponent(effectiveKey)}`),
+      this._fetchJson(`${baseUrl}/api/bounties`).catch(() => null),
+      this._fetchJson(`${baseUrl}/api/auctions`).catch(() => null)
+    ]);
+    const adapted = adaptLiveBattle(raw, effectiveKey, baseUrl, bountiesRaw, auctionsRaw);
+    this.cache.set(cacheKey, adapted, CACHE_TTL_MS.battle);
+    return adapted;
   }
 
   async getFightCost(userId, settings, forceRefresh = false) {
-    const mode = settings?.dataMode || "hybrid";
+    const mode = this._resolveMode(settings);
     const baseUrl = (settings?.apiBaseUrl || API_BASE_URL).replace(/\/$/, "");
     const uid = String(userId || "").trim().toLowerCase();
     const cacheKey = `fightCost:${mode}:${uid}`;
@@ -830,38 +798,30 @@ export class WareraApiClient {
       if (cached.hit && !cached.stale) return cached.value;
     }
 
-    if (mode === "demo" || !HEX_ID_RE.test(uid)) {
-      if (mode === "live" && !HEX_ID_RE.test(uid)) {
-        throw new Error("24-Hex Spieler-ID fuer /api/war/fight-cost benoetigt");
-      }
+    if (mode === "demo") {
       const demo = getMockFightCost(uid || "demo");
       this.cache.set(cacheKey, demo, CACHE_TTL_MS.fightCost);
       return demo;
     }
 
-    try {
-      const freshParam = forceRefresh ? "&fresh=1" : "";
-      const raw = await this._fetchJson(
-        `${baseUrl}/api/war/fight-cost?id=${encodeURIComponent(uid)}${freshParam}`
-      );
-      if (raw?.ready === false) {
-        throw new Error(raw.error || raw.reason || "Fight-Cost nicht verfuegbar");
-      }
-      const adapted = adaptLiveFightCost(raw, uid);
-      this.cache.set(cacheKey, adapted, CACHE_TTL_MS.fightCost);
-      return adapted;
-    } catch (err) {
-      if (mode === "hybrid") {
-        const fallback = { ...getMockFightCost(uid), fallbackReason: err.message };
-        this.cache.set(cacheKey, fallback, CACHE_TTL_MS.fightCost);
-        return fallback;
-      }
-      throw err;
+    if (!HEX_ID_RE.test(uid)) {
+      throw new Error("24-Hex Spieler-ID fuer /api/war/fight-cost benoetigt");
     }
+
+    const freshParam = forceRefresh ? "&fresh=1" : "";
+    const raw = await this._fetchJson(
+      `${baseUrl}/api/war/fight-cost?id=${encodeURIComponent(uid)}${freshParam}`
+    );
+    if (raw?.ready === false) {
+      throw new Error(raw.error || raw.reason || "Fight-Cost nicht verfuegbar");
+    }
+    const adapted = adaptLiveFightCost(raw, uid);
+    this.cache.set(cacheKey, adapted, CACHE_TTL_MS.fightCost);
+    return adapted;
   }
 
   async getWorkforceMoves(playerQuery, settings) {
-    const mode = settings?.dataMode || "hybrid";
+    const mode = this._resolveMode(settings);
     const baseUrl = (settings?.apiBaseUrl || API_BASE_URL).replace(/\/$/, "");
     const q = String(playerQuery || settings?.playerName || "").trim();
     const cacheKey = `workforce:${mode}:${q.toLowerCase()}`;
@@ -869,10 +829,14 @@ export class WareraApiClient {
     const cached = this.cache.get(cacheKey);
     if (cached.hit && !cached.stale) return cached.value;
 
-    if (mode === "demo" || !q) {
-      const demo = getMockWorkforceMoves(q || "Khorne");
+    if (mode === "demo") {
+      const demo = { ...getMockWorkforceMoves(q || "Demo"), status: "ok" };
       this.cache.set(cacheKey, demo, CACHE_TTL_MS.workforce);
       return demo;
+    }
+
+    if (!q) {
+      throw new Error("Kein Spieler erkannt");
     }
 
     try {
@@ -880,23 +844,49 @@ export class WareraApiClient {
         `${baseUrl}/api/wirtschaft/moves?q=${encodeURIComponent(q)}`
       );
       if (raw?.ready === false) {
+        if (raw.error === "no_employees") {
+          return {
+            source: "live",
+            status: "no_employees",
+            moves: [],
+            gain_day: 0,
+            gain_horizon: 0,
+            url: `${baseUrl}/economy?player=${encodeURIComponent(q)}`
+          };
+        }
         throw new Error(raw.error || "Keine Umverteilung verfuegbar");
       }
-      const adapted = adaptLiveWorkforceMoves(raw, q, baseUrl);
+      const adapted = { ...adaptLiveWorkforceMoves(raw, q, baseUrl), status: "ok" };
       this.cache.set(cacheKey, adapted, CACHE_TTL_MS.workforce);
       return adapted;
     } catch (err) {
-      if (mode === "hybrid") {
-        const fallback = { ...getMockWorkforceMoves(q), fallbackReason: err.message };
-        this.cache.set(cacheKey, fallback, CACHE_TTL_MS.workforce);
-        return fallback;
+      if (err?.status === 404 && err?.body?.error === "no_employees") {
+        return {
+          source: "live",
+          status: "no_employees",
+          moves: [],
+          gain_day: 0,
+          gain_horizon: 0,
+          url: `${baseUrl}/economy?player=${encodeURIComponent(q)}`
+        };
+      }
+      if (err?.status === 429) {
+        return {
+          source: "live",
+          status: "rate_limited",
+          retryAfter: Number(err?.body?.refresh_wait_s || 15),
+          moves: [],
+          gain_day: 0,
+          gain_horizon: 0,
+          url: `${baseUrl}/economy?player=${encodeURIComponent(q)}`
+        };
       }
       throw err;
     }
   }
 
   async getPlayerContracts(userId, settings) {
-    const mode = settings?.dataMode || "hybrid";
+    const mode = this._resolveMode(settings);
     const baseUrl = (settings?.apiBaseUrl || API_BASE_URL).replace(/\/$/, "");
     const uid = String(userId || "").trim().toLowerCase();
     const cacheKey = `contracts:${mode}:${uid}`;
@@ -904,27 +894,26 @@ export class WareraApiClient {
     const cached = this.cache.get(cacheKey);
     if (cached.hit && !cached.stale) return cached.value;
 
-    if (mode === "demo" || !uid) {
+    if (mode === "demo") {
       return { source: "demo", rows: [] };
     }
-
-    try {
-      const raw = await this._fetchJson(
-        `${baseUrl}/api/contracts?q=${encodeURIComponent(uid)}`
-      );
-      if (raw?.ready === false) {
-        return { source: "live", rows: [] };
-      }
-      const adapted = adaptLiveContracts(raw);
-      this.cache.set(cacheKey, adapted, CACHE_TTL_MS.contracts);
-      return adapted;
-    } catch {
-      return { source: "fallback", rows: [] };
+    if (!uid) {
+      return { source: "live", rows: [] };
     }
+
+    const raw = await this._fetchJson(
+      `${baseUrl}/api/contracts?q=${encodeURIComponent(uid)}`
+    );
+    if (raw?.ready === false) {
+      return { source: "live", rows: [] };
+    }
+    const adapted = adaptLiveContracts(raw);
+    this.cache.set(cacheKey, adapted, CACHE_TTL_MS.contracts);
+    return adapted;
   }
 
   async getLootRadar(settings) {
-    const mode = settings?.dataMode || "hybrid";
+    const mode = this._resolveMode(settings);
     const baseUrl = (settings?.apiBaseUrl || API_BASE_URL).replace(/\/$/, "");
     const cacheKey = `loot:${mode}`;
 
@@ -945,14 +934,12 @@ export class WareraApiClient {
       };
     }
 
-    try {
-      const raw = await this._fetchJson(`${baseUrl}/api/loot`);
-      if (raw?.ok === false) return { source: "live", byBattle: {} };
-      const adapted = adaptLiveLootRadar(raw);
-      this.cache.set(cacheKey, adapted, CACHE_TTL_MS.loot);
-      return adapted;
-    } catch {
-      return { source: "fallback", byBattle: {} };
+    const raw = await this._fetchJson(`${baseUrl}/api/loot`);
+    if (raw?.ok === false) {
+      throw new Error(raw.error || "Loot-Radar nicht verfuegbar");
     }
+    const adapted = adaptLiveLootRadar(raw);
+    this.cache.set(cacheKey, adapted, CACHE_TTL_MS.loot);
+    return adapted;
   }
 }

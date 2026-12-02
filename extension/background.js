@@ -93,9 +93,11 @@ chrome.runtime.onStartup?.addListener(() => {
 async function getSettings() {
   const stored = await chrome.storage.local.get("wareraSettings");
   const saved = stored?.wareraSettings || {};
+  const dataMode = saved.dataMode === "demo" ? "demo" : "live";
   return {
     ...DEFAULT_SETTINGS,
     ...saved,
+    dataMode,
     modules: {
       ...DEFAULT_SETTINGS.modules,
       ...(saved.modules || {})
@@ -105,9 +107,11 @@ async function getSettings() {
 
 async function saveSettings(partial) {
   const current = await getSettings();
+  const rawMode = partial.dataMode !== undefined ? partial.dataMode : current.dataMode;
   const next = {
     ...current,
     ...partial,
+    dataMode: rawMode === "demo" ? "demo" : "live",
     modules: {
       ...current.modules,
       ...(partial.modules || {})

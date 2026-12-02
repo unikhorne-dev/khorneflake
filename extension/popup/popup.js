@@ -84,7 +84,7 @@ async function init() {
     document.getElementById("language").value = settings.language || "auto";
     applyPopupLanguage(settings.language || "auto");
     document.getElementById("playerName").value = settings.playerName || "";
-    document.getElementById("dataMode").value = settings.dataMode || "hybrid";
+    document.getElementById("dataMode").value = settings.dataMode === "demo" ? "demo" : "live";
     document.getElementById("debugMode").checked = Boolean(settings.debugMode);
     applyModulesToUi(settings.modules);
 

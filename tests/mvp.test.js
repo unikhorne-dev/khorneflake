@@ -257,32 +257,39 @@ test("Live-Adapter mappen echte warera.unikhorne.dev Responses korrekt", () => {
   assert.equal(battle.sides.attacker.contract_per_1k, 0.45);
 });
 
-test("WareraApiClient faellt im Hybrid-Modus fuer alle 6 Endpunkte auf Demo-Daten zurueck", async () => {
+test("WareraApiClient meldet Fehler statt Demo-Daten (kein Hybrid-Fallback, 404/429 Workforce)", async () => {
   const failingFetch = async () => {
     throw new Error("network down");
   };
   const client = new WareraApiClient({ fetchImpl: failingFetch });
-  const settings = { dataMode: "hybrid", playerName: "Unikhorne" };
+  // Selbst wenn alte Einstellungen noch dataMode: "hybrid" enthalten, wird live erzwungen
+  const settings = { dataMode: "hybrid", playerName: "" };
 
-  const me = await client.getMe("Unikhorne", settings);
-  assert.equal(me.source, "demo");
-  assert.equal(me.player.name, "Unikhorne");
+  await assert.rejects(() => client.getMe("", settings), /Kein Spieler/);
+  await assert.rejects(() => client.getMe("TestUser", settings), /network down/);
+  await assert.rejects(() => client.getPlayersBatch(["aaaaaaaaaaaaaaaaaaaaaaaa"], settings), /network down/);
+  await assert.rejects(() => client.getCraft(settings), /network down/);
+  await assert.rejects(() => client.getMuster("iron-vanguard", settings), /network down/);
+  await assert.rejects(() => client.getMarket(settings), /network down/);
+  await assert.rejects(() => client.getBattle("east-front-42", settings), /network down/);
+  await assert.rejects(() => client.getFightCost("aaaaaaaaaaaaaaaaaaaaaaaa", settings), /network down/);
+  await assert.rejects(() => client.getWorkforceMoves("", settings), /Kein Spieler/);
+  await assert.rejects(() => client.getWorkforceMoves("TestUser", settings), /network down/);
+  await assert.rejects(() => client.getLootRadar(settings), /network down/);
 
-  const craft = await client.getCraft(settings);
-  assert.equal(craft.source, "demo");
-  assert.ok(craft.items.steel);
+  // Explizite 404 no_employees und 429 Zustaende fuer /api/wirtschaft/moves
+  const client404 = new WareraApiClient({
+    fetchImpl: async () => ({ ok: false, status: 404, json: async () => ({ ready: false, error: "no_employees" }) })
+  });
+  const wf404 = await client404.getWorkforceMoves("TestUser", { dataMode: "live" });
+  assert.equal(wf404.status, "no_employees");
 
-  const market = await client.getMarket(settings);
-  assert.equal(market.source, "demo");
-  assert.ok(market.items.case_tactical);
-
-  const muster = await client.getMuster("iron-vanguard", settings);
-  assert.equal(muster.source, "demo");
-  assert.equal(muster.unit.name, "Iron Vanguard");
-
-  const battle = await client.getBattle("east-front-42", settings);
-  assert.equal(battle.source, "demo");
-  assert.equal(battle.payout.efficiency_grade, "A");
+  const client429 = new WareraApiClient({
+    fetchImpl: async () => ({ ok: false, status: 429, json: async () => ({ ready: false, refresh_wait_s: 22 }) })
+  });
+  const wf429 = await client429.getWorkforceMoves("TestUser", { dataMode: "live" });
+  assert.equal(wf429.status, "rate_limited");
+  assert.equal(wf429.retryAfter, 22);
 });
 
 test("formatCraftSummary formatiert positive und negative Margen korrekt", () => {

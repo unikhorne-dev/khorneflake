@@ -77,13 +77,18 @@ export class WorkforceOverlayModule {
       const moves = (data?.moves || []).filter((mv) => Number(mv?.value_day || 0) >= 0.01);
       const gainDay = Number(data?.gain_day || 0);
       const gainHorizon = Number(data?.gain_horizon || 0);
+      const demoTag = data?.source === "demo" ? `<span class="we-badge we-badge--demo">DEMO</span>` : "";
 
-      const rowsHtml =
-        moves.length > 0
-          ? moves
-              .slice(0, 6)
-              .map(
-                (mv) => `
+      let rowsHtml;
+      if (data?.status === "no_employees") {
+        rowsHtml = `<div style="font-size:12px;color:#94a3b8;">${escapeHtml(tr("Keine Mitarbeiter gefunden.", "No employees found."))}</div>`;
+      } else if (data?.status === "rate_limited") {
+        rowsHtml = `<div style="font-size:12px;color:#fde68a;">${escapeHtml(tr(`Plan wird neu berechnet, bitte in ~${data.retryAfter || 15}s erneut öffnen.`, `Plan is rebuilding, please retry in ~${data.retryAfter || 15}s.`))}</div>`;
+      } else if (moves.length > 0) {
+        rowsHtml = moves
+          .slice(0, 6)
+          .map(
+            (mv) => `
               <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:4px 0;border-bottom:1px solid rgba(148,163,184,0.12);font-size:11.5px;">
                 <span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
                   <strong style="color:#f8fafc;">${escapeHtml(mv.name)}</strong>:
@@ -93,13 +98,17 @@ export class WorkforceOverlayModule {
                 <span class="we-badge we-badge--pos">+${Number(mv.value_day).toFixed(2)}/d</span>
               </div>
             `
-              )
-              .join("")
-          : `<div style="font-size:12px;color:#6ee7b7;">${escapeHtml(tr("✓ Deine aktuelle Mitarbeiter-Verteilung ist bereits optimal.", "✓ Your current employee assignment is already optimal."))}</div>`;
+          )
+          .join("");
+      } else if (data?.status === "ok") {
+        rowsHtml = `<div style="font-size:12px;color:#6ee7b7;">${escapeHtml(tr("✓ Deine aktuelle Mitarbeiter-Verteilung ist bereits optimal.", "✓ Your current employee assignment is already optimal."))}</div>`;
+      } else {
+        rowsHtml = `<div style="font-size:12px;color:#fca5a5;">${escapeHtml(tr("Keine gültigen Daten erhalten.", "No valid data received."))}</div>`;
+      }
 
       card.innerHTML = `
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;">
-          <span class="we-bar__brand">${escapeHtml(tr("Mitarbeiter-Umverteilung", "Workforce Redistribution"))}</span>
+          <span class="we-bar__brand">${escapeHtml(tr("Mitarbeiter-Umverteilung", "Workforce Redistribution"))} ${demoTag}</span>
           <div style="display:flex;align-items:center;gap:6px;">
             ${
               gainDay > 0
