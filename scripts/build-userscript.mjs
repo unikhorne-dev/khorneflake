@@ -47,7 +47,7 @@ export function buildUserscript() {
   const modules = collectModules(ENTRY);
 
   // Pruefe auf doppelte Top-Level-Bezeichner zwischen Modulen (z.B. TIER_TO_RARITY)
-  // und scope jedes Modul sauber mit lokalem Prefix falls noetig — hier vermeiden wir
+  // und scope jedes Modul sauber mit lokalem Prefix falls noetig. Hier vermeiden wir
   // Konflikte, indem identische modul-lokale Konstanten nur einmal deklariert werden.
   const seenLocalConsts = new Set();
   const chunks = modules.map((modPath) => {

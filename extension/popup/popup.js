@@ -1,44 +1,43 @@
 // Popup-Steuerung: Rollen-Presets, Modul-Toggles, Debug-Modus und Cache-Reset.
 
 import { ROLE_PRESETS } from "../shared/config.js";
-import { isRtlLang, setActiveLang, tr } from "../shared/i18n.js";
+import { setActiveLang, tr } from "../shared/i18n.js";
 
 export const POPUP_STRINGS = {
-  langLabel: ["Sprache / Language", "Language / Sprache", "اللغة / Language"],
-  langAuto: ["Auto (Systemsprache)", "Auto (System language)", "تلقائي (لغة النظام)"],
-  playerLabel: ["Eigener Spielername (Fallback für /me)", "Player name (fallback for /me)", "اسم اللاعب (احتياطي لـ /me)"],
-  modeLabel: ["Datenmodus", "Data mode", "وضع البيانات"],
-  modeDemo: ["Demo-Daten (Vorführung)", "Demo data (preview)", "بيانات تجريبية (معاينة)"],
-  modeLive: ["Live-API", "Live API", "واجهة البيانات المباشرة"],
-  presetsTitle: ["Rollen-Presets", "Role presets", "إعدادات الأدوار"],
-  presetAll: ["Alle", "All", "الكل"],
-  presetSoldier: ["Soldat", "Soldier", "جندي"],
-  presetTrader: ["Händler", "Trader", "تاجر"],
-  presetPolitician: ["Politik", "Politics", "سياسة"],
-  modulesTitle: ["Overlay-Module", "Overlay modules", "وحدات التراكب"],
-  modMe: ["/me Slide-Over-Drawer (Alt+W)", "/me Slide-over drawer (Alt+W)", "لوحة /me الجانبية (Alt+W)"],
-  modPlayer: ["Spielerprofil-Leiste", "Player profile bar", "شريط ملف اللاعب"],
-  modHover: ["Spieler-Hover-Cards", "Player hover cards", "بطاقات التمرير للاعب"],
-  modCraft: ["Craft-Margen Inline", "Craft margins inline", "هوامش التصنيع"],
-  modMarket: ["Markt & Case-Valuation", "Market & Case valuation", "السوق وتقييم الصناديق"],
-  modScrap: ["Schrottwert in BTC (Gear)", "Scrap floor in BTC (Gear)", "قيمة الخردة بـ BTC (المعدات)"],
-  modWorkforce: ["Workforce-Umverteilung", "Workforce redistribution", "إعادة توزيع القوى العاملة"],
-  modMuster: ["MU-Muster Header", "MU Muster header", "رأس حشد الوحدة العسكرية"],
-  modBattle: ["Battle: Payout, DMG & +/- pro Hit", "Battle: Payout, DMG & +/- per hit", "المعركة: العائد والضرر و +/- لكل ضربة"],
-  modLoot: ["Loot-Radar in Kampf-Übersicht", "Loot Radar in Battles list", "رادار الغنائم في قائمة المعارك"],
-  debugLabel: ["Debug-Pill (Route & Modus anzeigen)", "Debug pill (show route & mode)", "شارة التصحيح (عرض المسار والوضع)"],
-  saveBtn: ["Speichern", "Save", "حفظ"],
-  clearBtn: ["Cache leeren", "Clear cache", "مسح الذاكرة المؤقتة"]
+  langLabel: ["Sprache / Language", "Language / Sprache"],
+  langAuto: ["Auto (Systemsprache)", "Auto (System language)"],
+  playerLabel: ["Eigener Spielername (Fallback für /me)", "Player name (fallback for /me)"],
+  modeLabel: ["Datenmodus", "Data mode"],
+  modeDemo: ["Demo-Daten (Vorführung)", "Demo data (preview)"],
+  modeLive: ["Live-API", "Live API"],
+  presetsTitle: ["Rollen-Presets", "Role presets"],
+  presetAll: ["Alle", "All"],
+  presetSoldier: ["Soldat", "Soldier"],
+  presetTrader: ["Händler", "Trader"],
+  presetPolitician: ["Politik", "Politics"],
+  modulesTitle: ["Overlay-Module", "Overlay modules"],
+  modMe: ["/me Slide-Over-Drawer (Alt+W)", "/me Slide-over drawer (Alt+W)"],
+  modPlayer: ["Spielerprofil-Leiste", "Player profile bar"],
+  modHover: ["Spieler-Hover-Cards", "Player hover cards"],
+  modCraft: ["Craft-Margen Inline", "Craft margins inline"],
+  modMarket: ["Markt & Case-Valuation", "Market & Case valuation"],
+  modScrap: ["Schrottwert in BTC (Gear)", "Scrap floor in BTC (Gear)"],
+  modWorkforce: ["Workforce-Umverteilung", "Workforce redistribution"],
+  modMuster: ["MU-Muster Header", "MU Muster header"],
+  modBattle: ["Battle: Payout, DMG & +/- pro Hit", "Battle: Payout, DMG & +/- per hit"],
+  modLoot: ["Loot-Radar in Kampf-Übersicht", "Loot Radar in Battles list"],
+  debugLabel: ["Debug-Pill (Route & Modus anzeigen)", "Debug pill (show route & mode)"],
+  saveBtn: ["Speichern", "Save"],
+  clearBtn: ["Cache leeren", "Clear cache"]
 };
 
 function applyPopupLanguage(langSetting) {
   const lang = setActiveLang(langSetting);
   document.documentElement.lang = lang;
-  document.documentElement.dir = isRtlLang(lang) ? "rtl" : "ltr";
   document.querySelectorAll("[data-i18n]").forEach((el) => {
     const entry = POPUP_STRINGS[el.getAttribute("data-i18n")];
     if (entry) {
-      el.textContent = lang === "de" ? entry[0] : lang === "ar" ? entry[2] || entry[1] : entry[1];
+      el.textContent = lang === "de" ? entry[0] : entry[1];
     }
   });
 }

@@ -4,7 +4,7 @@
 import { callBackground } from "../bridge.js";
 import { createShadowHost, escapeHtml, formatNumber, safeHttpsUrl } from "../styles.js";
 import { detectCurrentPlayerFromDom } from "../../shared/selectors.js";
-import { getActiveLang, isRtlLang, nextCycleLang, setActiveLang, tr } from "../../shared/i18n.js";
+import { getActiveLang, nextCycleLang, setActiveLang, tr } from "../../shared/i18n.js";
 
 export class MeDrawerModule {
   constructor() {
@@ -29,11 +29,10 @@ export class MeDrawerModule {
     if (this.host) {
       const drawer = this.shadow?.querySelector(".we-drawer");
       if (drawer) {
-        drawer.dir = isRtlLang() ? "rtl" : "ltr";
         const langBtn = drawer.querySelector("#we-lang-toggle");
         if (langBtn) langBtn.textContent = getActiveLang().toUpperCase();
         const closeBtn = drawer.querySelector("#we-drawer-close-btn");
-        if (closeBtn) closeBtn.textContent = tr("Schließen", "Close", "إغلاق");
+        if (closeBtn) closeBtn.textContent = tr("Schließen", "Close");
       }
       if (this.isOpen) {
         this.refresh();
@@ -47,23 +46,22 @@ export class MeDrawerModule {
     const trigger = document.createElement("button");
     trigger.className = "we-drawer-trigger";
     trigger.type = "button";
-    trigger.title = tr("Khorneflake Drawer öffnen (Alt+W)", "Open Khorneflake Drawer (Alt+W)", "فتح لوحة Khorneflake (Alt+W)");
+    trigger.title = tr("Khorneflake Drawer öffnen (Alt+W)", "Open Khorneflake Drawer (Alt+W)");
     trigger.innerHTML = `<span class="we-drawer-trigger__dot"></span><span>KF</span>`;
     trigger.addEventListener("click", () => this.toggle(this._settings));
 
     const drawer = document.createElement("aside");
     drawer.className = "we-drawer";
-    drawer.dir = isRtlLang() ? "rtl" : "ltr";
     drawer.innerHTML = `
       <div class="we-drawer__header">
         <div class="we-drawer__title">Khorneflake · /me</div>
         <div style="display:flex;align-items:center;gap:6px;">
-          <button type="button" class="we-drawer__close" id="we-lang-toggle" title="Switch language (DE / EN / AR)">${getActiveLang().toUpperCase()}</button>
-          <button type="button" class="we-drawer__close" id="we-drawer-close-btn">${escapeHtml(tr("Schließen", "Close", "إغلاق"))}</button>
+          <button type="button" class="we-drawer__close" id="we-lang-toggle" title="Switch language (DE / EN)">${getActiveLang().toUpperCase()}</button>
+          <button type="button" class="we-drawer__close" id="we-drawer-close-btn">${escapeHtml(tr("Schließen", "Close"))}</button>
         </div>
       </div>
       <div class="we-drawer__body" id="we-drawer-body">
-        <div class="we-card">${escapeHtml(tr("Lade /me-Daten...", "Loading /me data...", "جاري تحميل بيانات /me..."))}</div>
+        <div class="we-card">${escapeHtml(tr("Lade /me-Daten...", "Loading /me data..."))}</div>
       </div>
       <div class="we-drawer__footer">
         <span id="we-drawer-source">warera.unikhorne.dev</span>
@@ -76,9 +74,8 @@ export class MeDrawerModule {
       const nextLang = nextCycleLang(getActiveLang());
       setActiveLang(nextLang);
       await callBackground({ type: "SAVE_SETTINGS", payload: { language: nextLang } });
-      drawer.dir = isRtlLang(nextLang) ? "rtl" : "ltr";
       drawer.querySelector("#we-lang-toggle").textContent = nextLang.toUpperCase();
-      drawer.querySelector("#we-drawer-close-btn").textContent = tr("Schließen", "Close", "إغلاق");
+      drawer.querySelector("#we-drawer-close-btn").textContent = tr("Schließen", "Close");
       window.dispatchEvent(new CustomEvent("warera:settings-changed"));
       await this.refresh();
     });

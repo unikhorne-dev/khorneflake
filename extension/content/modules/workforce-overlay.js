@@ -57,7 +57,7 @@ export class WorkforceOverlayModule {
     card.className = "we-card";
     card.style.cssText =
       "margin:10px 12px 6px;border-color:rgba(245,158,11,0.45);border-left:4px solid #f59e0b;";
-    card.innerHTML = `<div class="we-card__title">${escapeHtml(tr("Khorneflake · Mitarbeiter-Umverteilung", "Khorneflake · Workforce Redistribution"))}</div><div style="font-size:12px;color:#94a3b8;">${escapeHtml(tr(`Berechne optimale Besetzung fuer ${displayLabel}...`, `Calculating optimal placement for ${displayLabel}...`))}</div>`;
+    card.innerHTML = `<div class="we-card__title">${escapeHtml(tr("Khorneflake · Mitarbeiter-Umverteilung", "Khorneflake · Workforce Redistribution"))}</div><div style="font-size:12px;color:#94a3b8;">${escapeHtml(tr(`Berechne optimale Besetzung für ${displayLabel}...`, `Calculating optimal placement for ${displayLabel}...`))}</div>`;
     shadow.appendChild(card);
 
     // Direkt ueber dem SCHLIESSEN-Button (oder am Ende des Dialogs) einhaengen

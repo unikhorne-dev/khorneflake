@@ -142,7 +142,7 @@ export class PlayerOverlayModule {
 
     card.style.left = `${left}px`;
     card.style.top = `${top}px`;
-    card.innerHTML = `<div style="color:#94a3b8;font-size:12px;">Lade ${escapeHtml(playerKey)}...</div>`;
+    card.innerHTML = `<div style="color:#94a3b8;font-size:12px;">${escapeHtml(tr("Lade", "Loading"))} ${escapeHtml(playerKey)}...</div>`;
     card.classList.add("is-visible");
 
     try {
@@ -167,7 +167,7 @@ export class PlayerOverlayModule {
             <span class="we-metric__value">Lvl ${escapeHtml(p.level)} · P${formatNumber(p.prestige)}</span>
           </div>
           <div class="we-metric">
-            <span class="we-metric__label">Land</span>
+            <span class="we-metric__label">${escapeHtml(tr("Land", "Country"))}</span>
             <span class="we-metric__value">${escapeHtml(p.country || "–")}</span>
           </div>
         </div>

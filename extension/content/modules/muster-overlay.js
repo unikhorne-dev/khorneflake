@@ -3,6 +3,7 @@
 import { callBackground } from "../bridge.js";
 import { createShadowHost, escapeHtml, formatNumber } from "../styles.js";
 import { DOM_SELECTORS, findFirstAnchor } from "../../shared/selectors.js";
+import { tr } from "../../shared/i18n.js";
 
 export class MusterOverlayModule {
   constructor() {
@@ -48,7 +49,7 @@ export class MusterOverlayModule {
           </div>
           ${
             r.awake != null && data.unit.members_total != null
-              ? `<span class="we-badge we-badge--pos">Wach: ${escapeHtml(r.awake)}/${escapeHtml(data.unit.members_total)}</span>`
+              ? `<span class="we-badge we-badge--pos">${escapeHtml(tr("Wach", "Awake"))}: ${escapeHtml(r.awake)}/${escapeHtml(data.unit.members_total)}</span>`
               : ""
           }
           ${
@@ -66,7 +67,7 @@ export class MusterOverlayModule {
           ${data.source === "demo" ? `<span class="we-badge we-badge--demo">DEMO</span>` : ""}
         </div>
         <div class="we-bar__group">
-          <a class="we-link" href="${escapeHtml(data.muster_url)}" target="_blank" rel="noopener">Volles /muster Roster →</a>
+          <a class="we-link" href="${escapeHtml(data.muster_url)}" target="_blank" rel="noopener">${escapeHtml(tr("Volles /muster Roster →", "Full /muster roster →"))}</a>
         </div>
       `;
 

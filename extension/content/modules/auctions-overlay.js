@@ -5,6 +5,7 @@
 import { callBackground } from "../bridge.js";
 import { pruneDisconnected } from "../styles.js";
 import { detectCurrentPlayerFromDom } from "../../shared/selectors.js";
+import { tr } from "../../shared/i18n.js";
 
 /**
  * Parst kompakte Zahlen wie "3M", "15M", "1.65k", "50", "110.5".
@@ -139,20 +140,20 @@ export function resolveAuctionBonus(matched) {
   if (matched && Number.isFinite(matched.bonus_pct)) {
     const bonusPct = Number(matched.bonus_pct);
     const orderLabel = matched.is_full_order
-      ? "volle Orders"
+      ? tr("volle Orders", "full orders")
       : matched.combo_key
         ? `Orders (${matched.combo_key})`
-        : "Server-Wert";
+        : tr("Server-Wert", "server value");
     return {
       bonusPct,
       isExact: true,
-      label: `Exakt (+${Math.round(bonusPct)} %: Allianz, SR${matched.cap_pct ? `, Cap ${matched.cap_pct} %` : ""}, ${orderLabel})`
+      label: `${tr("Exakt", "Exact")} (+${Math.round(bonusPct)} %: ${tr("Allianz", "Alliance")}, SR${matched.cap_pct ? `, Cap ${matched.cap_pct} %` : ""}, ${orderLabel})`
     };
   }
   return {
     bonusPct: FULL_ORDER_BONUS_PCT,
     isExact: false,
-    label: `Annahme: volle Orders +${FULL_ORDER_BONUS_PCT} %`
+    label: tr(`Annahme: volle Orders +${FULL_ORDER_BONUS_PCT} %`, `Assumed: full orders +${FULL_ORDER_BONUS_PCT} %`)
   };
 }
 
@@ -239,11 +240,11 @@ export class AuctionsOverlayModule {
 
       const tooltip = [
         bonusSource,
-        `Bei aktuellem Preis (${parsed.pricePer1M}/1M): Netto ${res.netPer1M >= 0 ? "+" : ""}${res.netPer1M.toFixed(1)} BTC/1M`,
-        `Kosten ${res.costPer1M.toFixed(1)}/1M · Loot ${res.lootPer1M.toFixed(1)}/1M`,
-        `Dein Burst-Auszahlung: ${res.burstPayout.toFixed(1)} BTC`,
+        `${tr("Bei aktuellem Preis", "At current price")} (${parsed.pricePer1M}/1M): ${tr("Netto", "Net")} ${res.netPer1M >= 0 ? "+" : ""}${res.netPer1M.toFixed(1)} BTC/1M`,
+        `${tr("Kosten", "Cost")} ${res.costPer1M.toFixed(1)}/1M · Loot ${res.lootPer1M.toFixed(1)}/1M`,
+        `${tr("Deine Burst-Auszahlung", "Your burst payout")}: ${res.burstPayout.toFixed(1)} BTC`,
         res.bidNetPer1M != null
-          ? `Bei Gebot (${parsed.bidPer1M}/1M): Netto ${res.bidNetPer1M >= 0 ? "+" : ""}${res.bidNetPer1M.toFixed(1)} BTC/1M`
+          ? `${tr("Bei Gebot", "At bid")} (${parsed.bidPer1M}/1M): ${tr("Netto", "Net")} ${res.bidNetPer1M >= 0 ? "+" : ""}${res.bidNetPer1M.toFixed(1)} BTC/1M`
           : null
       ]
         .filter(Boolean)

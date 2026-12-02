@@ -33,7 +33,7 @@ export function formatHitProfit(fightCost) {
   return {
     positive,
     text: `${sign}${val.toFixed(2)} BTC/Hit`,
-    tooltip: `Erloes ${inc.toFixed(2)} − Kosten ${cost.toFixed(2)} BTC/Hit`
+    tooltip: `${tr("Erlös", "Income")} ${inc.toFixed(2)} − ${tr("Kosten", "Cost")} ${cost.toFixed(2)} BTC/Hit`
   };
 }
 
@@ -455,7 +455,7 @@ export class BattleOverlayModule {
       side === "defender" ? tr("VERTEIDIGEN", "DEFEND") : tr("ANGREIFEN", "ATTACK");
 
     if (!proj) {
-      pop.innerHTML = `<div style="color:#94a3b8;font-size:12px;">${escapeHtml(tr(`Lade Schadenspotenzial für ${sideLabel}...`, `Loading damage projection for ${sideLabel}...`, `جاري تحميل توقعات الضرر لـ ${sideLabel}...`))}</div>`;
+      pop.innerHTML = `<div style="color:#94a3b8;font-size:12px;">${escapeHtml(tr(`Lade Schadenspotenzial für ${sideLabel}...`, `Loading damage projection for ${sideLabel}...`))}</div>`;
     } else {
       const sign = proj.positive ? "+" : "";
       const bountyText =
@@ -507,7 +507,7 @@ export class BattleOverlayModule {
         </div>
 
         <div class="we-battle-hud__row" style="justify-content:space-between;font-size:10.5px;color:#94a3b8;">
-          <span>${escapeHtml(tr("Erloes", "Income"))} ${proj.incomePerHit.toFixed(2)} − ${escapeHtml(tr("Kosten", "Cost"))} ${proj.costPerHit.toFixed(2)} · ${escapeHtml(this.fightCost?.loadout?.weapon || "–")}</span>
+          <span>${escapeHtml(tr("Erlös", "Income"))} ${proj.incomePerHit.toFixed(2)} − ${escapeHtml(tr("Kosten", "Cost"))} ${proj.costPerHit.toFixed(2)} · ${escapeHtml(this.fightCost?.loadout?.weapon || "–")}</span>
           <span>${escapeHtml(formatCacheAge(this.fightCost?.as_of))}</span>
         </div>
       `;
