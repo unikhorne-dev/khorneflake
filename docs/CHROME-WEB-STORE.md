@@ -11,7 +11,7 @@ Danach liegen die fertigen Archive unter:
 
 ## 2. Store-Beschreibung (Copy & Paste)
 **Kurzbeschreibung (max. 132 Zeichen):**
-> Read-only War Era overlay powered by warera.unikhorne.dev: battle payout & damage, scrap values, SNIPE, craft margins, auctions & /me.
+> Read-only War Era overlay powered by warera.unikhorne.dev: battle payout & damage, inventory scrap values, craft margins, auctions & /me.
 
 **Ausfuehrliche Beschreibung:**
 > Khorneflake brings the public community analytics of warera.unikhorne.dev directly into War Era (app.warera.io) as clean, Shadow-DOM-isolated overlays, with zero setup and no API key required.
@@ -19,7 +19,7 @@ Danach liegen die fertigen Archive unter:
 > Features:
 > - Battle Attack/Defend Hover: DPH, Burst, 24h potential, side bonus, bounty, contract payout and net BTC/Hit
 > - Mercenary Auctions: Personal BTC/Hit, burst net profit and Break-Even / 1M (including Alliance, SR and Full Order bonuses)
-> - Equipment Scrap Value & SNIPE: Scrap floor in BTC on inventory items and green SNIPE highlight on underpriced market offers
+> - Inventory Scrap Value: Scrap floor in BTC on your own inventory equipment items
 > - Craft Modal: Two-line Random vs. Targeted craft margins and live selection summary
 > - Market & Cases: 7d price deltas, Case EV valuation, and Case Opening luck balance (actual vs. expected)
 > - Workforce: Employee redistribution suggestions inside the Workforce dialog

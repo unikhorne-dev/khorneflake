@@ -1,9 +1,5 @@
-// Modul 7: Ausruestungs-Schrottwert (in BTC) & SNIPE-Highlight auf /market/equipments
-// - Im Inventar (/user/<id>/inventory): ultrakompaktes Micro-Badge ("♻ 41.15") fuer 54px-Kacheln.
-// - Auf /market & /market/equipments:
-//   - Eigene Angebote ("Deine" / "Yours") werden uebersprungen.
-//   - Angebote unter dem Schrottwert (mind. 3% ROI) bekommen ein gruenes "SNIPE +X.XX (+Y%)"-Badge
-//     und einen gruenen Rahmen an der Angebotskarte.
+// Modul 7: Ausruestungs-Schrottwert (in BTC) ausschliesslich im eigenen Inventar (/user/<id>/inventory).
+// Keine Interaktion mit dem Equipment-Markt (/market/equipments).
 
 import { callBackground } from "../bridge.js";
 import { pruneDisconnected } from "../styles.js";
@@ -12,10 +8,6 @@ import { tr } from "../../shared/i18n.js";
 
 const SCRAP_BADGE_BASE =
   "display:inline-flex;align-items:center;justify-content:center;width:100%;max-width:100%;box-sizing:border-box;padding:1px 4px;margin-top:2px;border-radius:4px;font-size:9.5px;line-height:1.15;font-weight:700;letter-spacing:-0.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;background:rgba(11,17,32,0.92);border:1px solid rgba(148,163,184,0.35);color:#cbd5e1;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Inter,sans-serif;";
-const SCRAP_BADGE_POS =
-  "color:#6ee7b7;border-color:rgba(16,185,129,0.6);background:rgba(6,78,59,0.88);";
-
-export const DEFAULT_SNIPE_MIN_ROI_PCT = 3;
 
 const TIER_TO_RARITY = ["common", "uncommon", "rare", "epic", "legendary", "mythic"];
 const WEAPON_TO_RARITY = {
@@ -39,24 +31,26 @@ export function resolveScrapFloor(itemCode, floors = {}, srcHint = "") {
   const code = normalizeItemKey(itemCode);
   if (code) candidates.push(code);
 
-  const srcFile = String(srcHint || "").split("/").pop()?.replace(/\.[a-z0-9]+(?:\?.*)?$/i, "") || "";
-  const normSrc = normalizeItemKey(srcFile);
-  if (normSrc && normSrc !== code) candidates.push(normSrc);
+  if (srcHint) {
+    const fileMatch = String(srcHint).match(/\/([^/?#]+?)(?:\.[a-z0-9]+)?(?:[?#].*)?$/i);
+    if (fileMatch) {
+      const base = normalizeItemKey(fileMatch[1]);
+      if (base && !candidates.includes(base)) candidates.push(base);
+    }
+  }
 
-  for (const cand of candidates) {
-    if (floors[cand]) return floors[cand];
-    if (WEAPON_TO_RARITY[cand] && floors[WEAPON_TO_RARITY[cand]]) {
-      return floors[WEAPON_TO_RARITY[cand]];
+  for (const key of candidates) {
+    if (floors[key]) return floors[key];
+    if (WEAPON_TO_RARITY[key] && floors[WEAPON_TO_RARITY[key]]) {
+      return floors[WEAPON_TO_RARITY[key]];
     }
-    for (const [weaponKey, rarity] of Object.entries(WEAPON_TO_RARITY)) {
-      if (cand.includes(weaponKey) && floors[rarity]) {
-        return floors[rarity];
-      }
+    const wMatch = key.match(/(?:^|_)(knife|gun|rifle|sniper|tank|jet)$/);
+    if (wMatch && floors[WEAPON_TO_RARITY[wMatch[1]]]) {
+      return floors[WEAPON_TO_RARITY[wMatch[1]]];
     }
-    const armorMatch = cand.match(/(?:helmet|chest|pants|gloves|boots)(\d)/);
-    if (armorMatch) {
-      const tierIdx = Number(armorMatch[1]) - 1;
-      const rarity = TIER_TO_RARITY[tierIdx];
+    const aMatch = key.match(/(?:^|_)(?:helmet|chest|pants|gloves|boots)([1-6])$/);
+    if (aMatch) {
+      const rarity = TIER_TO_RARITY[Number(aMatch[1]) - 1];
       if (rarity && floors[rarity]) return floors[rarity];
     }
   }
@@ -65,98 +59,26 @@ export function resolveScrapFloor(itemCode, floors = {}, srcHint = "") {
 }
 
 /**
- * Parst den Angebotspreis aus dem Text einer Equipment-Markt-Karte
- * (z.B. "1.531 inkl. Steuer", "21.40 incl. tax", "38.5 BTC").
+ * Formatiert den reinen Inventar-Schrottwert in BTC.
  * Exportiert fuer direkte Unit-Tests.
  */
-export function parseEquipmentOfferPrice(text) {
-  const clean = String(text || "").replace(/\s+/g, " ");
-  const m = clean.match(/(\d+(?:[.,]\d{1,3})?)\s*(?:inkl\.|incl\.|tax|steuer|btc)/i);
-  if (!m) return null;
-  const num = Number(m[1].replace(",", "."));
-  return Number.isFinite(num) && num > 0 ? num : null;
-}
-
-/**
- * Formatiert Schrottwert in BTC + SNIPE-Bewertung (mind. minRoiPct ueber Kaufpreis).
- * Exportiert fuer direkte Unit-Tests.
- */
-export function formatScrapBadge(floorEntry, listedPrice = null, minRoiPct = DEFAULT_SNIPE_MIN_ROI_PCT) {
+export function formatScrapBadge(floorEntry) {
   if (!floorEntry || floorEntry.floor_btc == null) return null;
   const scrapBtc = Number(floorEntry.floor_btc);
   const yieldN = Number(floorEntry.dismantle_yield || 0);
   const compactVal = scrapBtc >= 100 ? Math.round(scrapBtc).toString() : scrapBtc.toFixed(2);
 
-  if (listedPrice != null && Number.isFinite(listedPrice) && listedPrice > 0) {
-    const flip = scrapBtc - listedPrice;
-    const roiPct = (flip / listedPrice) * 100;
-    const isSnipe = flip > 0 && roiPct >= minRoiPct;
-    // Punkt 20: Kein Gewinnzeichen "+0.0", wenn der gerundete Wert 0 ist
-    const hasPositiveCompact = Number(flip.toFixed(1)) > 0;
-    const hasPositiveBadge = Number(flip.toFixed(2)) > 0;
-    const isFlip = flip > 0 && hasPositiveCompact;
-    return {
-      isFlip,
-      isSnipe,
-      roiPct,
-      badgeText: isSnipe
-        ? `SNIPE +${flip.toFixed(2)} (+${Math.round(roiPct)}%)`
-        : hasPositiveBadge
-          ? `${tr("Schrott", "Scrap", "الخردة")} +${flip.toFixed(2)} BTC`
-          : `${tr("Schrott", "Scrap", "الخردة")} ${scrapBtc.toFixed(2)} BTC`,
-      compactText: isSnipe
-        ? `SNIPE +${flip.toFixed(1)}`
-        : isFlip
-          ? `+${flip.toFixed(1)}`
-          : `♻ ${compactVal}`,
-      tooltip: `${tr("Zerlegewert", "Scrap value", "قيمة التفكيك")}: ${scrapBtc.toFixed(2)} BTC (${yieldN} Scraps) vs. ${tr("Preis", "Price", "السعر")} ${listedPrice.toFixed(2)} BTC (${roiPct >= 0 ? "+" : ""}${roiPct.toFixed(1)}% ROI)`
-    };
-  }
-
   return {
-    isFlip: false,
-    isSnipe: false,
-    roiPct: null,
     badgeText: `${tr("Schrott", "Scrap", "الخردة")} ${scrapBtc.toFixed(2)} BTC`,
     compactText: `♻ ${compactVal}`,
     tooltip: `${tr("Zerlegewert", "Scrap value", "قيمة التفكيك")} (${floorEntry.label || floorEntry.rarity}): ${scrapBtc.toFixed(2)} BTC (${yieldN} Scraps)`
   };
 }
 
-function isOwnOfferCard(card) {
-  const text = (card?.textContent || "").replace(/\s+/g, " ");
-  return /(?:^|\s)(?:Deine|Yours)(?:\s|$)/i.test(text);
-}
-
-/**
- * Klettert bei Equipment-Angeboten auf /market bis zur vollstaendigen Angebotskarte
- * (die den Preis "inkl. Steuer" oder "incl. tax" enthaelt).
- */
-function findOfferCardContainer(rawEl, isMarketPage) {
-  const isImg = rawEl.tagName === "IMG";
-  const baseCard = isImg ? rawEl.parentElement?.parentElement || rawEl.parentElement : rawEl;
-  if (!isMarketPage || !baseCard) return baseCard;
-
-  let cur = baseCard;
-  for (let i = 0; i < 4 && cur; i += 1) {
-    const t = cur.textContent || "";
-    if (/inkl\.|incl\.|steuer|tax|deine|yours/i.test(t)) {
-      const r = cur.getBoundingClientRect();
-      if (r.width > 0 && r.width <= 600 && r.height <= 280) {
-        return cur;
-      }
-    }
-    cur = cur.parentElement;
-  }
-  return baseCard;
-}
-
 export class ScrapOverlayModule {
   constructor() {
     /** @type {HTMLElement[]} */
     this.mountedHosts = [];
-    /** @type {Array<{ el: HTMLElement, outline: string, boxShadow: string }>} */
-    this.highlightedCards = [];
     this._cachedCraft = null;
     this._cachedAt = 0;
   }
@@ -164,13 +86,6 @@ export class ScrapOverlayModule {
   clear() {
     for (const h of this.mountedHosts) h.remove();
     this.mountedHosts = [];
-    for (const h of this.highlightedCards) {
-      if (h.el?.isConnected) {
-        h.el.style.outline = h.outline;
-        h.el.style.boxShadow = h.boxShadow;
-      }
-    }
-    this.highlightedCards = [];
     this._cachedCraft = null;
     this._cachedAt = 0;
     document
@@ -182,10 +97,10 @@ export class ScrapOverlayModule {
   }
 
   async render() {
+    // Strikt nur im eigenen Inventar, niemals auf dem Equipment-Markt.
+    if (!/\/inventory(?:\/|$)/i.test(location.pathname || "")) return;
+
     pruneDisconnected(this.mountedHosts);
-    for (let i = this.highlightedCards.length - 1; i >= 0; i -= 1) {
-      if (!this.highlightedCards[i].el?.isConnected) this.highlightedCards.splice(i, 1);
-    }
 
     let craftData = this._cachedCraft;
     if (!craftData || Date.now() - this._cachedAt > 60_000) {
@@ -201,7 +116,6 @@ export class ScrapOverlayModule {
 
     const floors = craftData?.floors || {};
     const isDemo = craftData?.source === "demo";
-    const isMarketPage = /^\/market/i.test(location.pathname);
     const imgs = document.querySelectorAll(
       'img[src*="/images/itemsv2/"][alt], img[src*="/images/skins/"][alt], img[src*="/images/items/"][alt], [data-gear-code]'
     );
@@ -220,43 +134,17 @@ export class ScrapOverlayModule {
         continue;
       }
 
-      const card = findOfferCardContainer(rawEl, isMarketPage);
+      const card = isImg ? rawEl.parentElement?.parentElement || rawEl.parentElement : rawEl;
       if (!card || card.hasAttribute("data-warera-scrap-enhanced")) continue;
 
-      if (isImg && isMarketPage) {
-        const w = rawEl.clientWidth || rawEl.width;
-        if (w > 0 && w < 24) {
-          rawEl.setAttribute("data-warera-scrap-skip", "1");
-          continue;
-        }
-      }
-
-      // Eigene Angebote auf dem Markt nicht taggen (wie bei warera-plus)
-      if (isMarketPage && isOwnOfferCard(card)) {
-        card.setAttribute("data-warera-scrap-enhanced", "1");
-        continue;
-      }
-
-      const listedPrice = isMarketPage ? parseEquipmentOfferPrice(card.textContent || "") : null;
-      const badge = formatScrapBadge(floorEntry, listedPrice);
+      const badge = formatScrapBadge(floorEntry);
       if (!badge) continue;
 
       const el = document.createElement("span");
       el.setAttribute("data-warera-overlay-id", `scrap-${normalizeItemKey(code)}`);
-      el.style.cssText = badge.isSnipe || badge.isFlip ? SCRAP_BADGE_BASE + SCRAP_BADGE_POS : SCRAP_BADGE_BASE;
-      const text = isMarketPage && badge.isSnipe ? badge.badgeText : badge.compactText;
-      el.textContent = isDemo ? `DEMO ${text}` : text;
+      el.style.cssText = SCRAP_BADGE_BASE;
+      el.textContent = isDemo ? `DEMO ${badge.compactText}` : badge.compactText;
       el.title = `${isDemo ? "[DEMO] " : ""}${badge.tooltip}`;
-
-      if (isMarketPage && badge.isSnipe) {
-        this.highlightedCards.push({
-          el: card,
-          outline: card.style.outline,
-          boxShadow: card.style.boxShadow
-        });
-        card.style.outline = "2px solid rgba(16, 185, 129, 0.85)";
-        card.style.boxShadow = "0 0 12px rgba(16, 185, 129, 0.28)";
-      }
 
       card.setAttribute("data-warera-scrap-enhanced", "1");
       card.appendChild(el);

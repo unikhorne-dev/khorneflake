@@ -21,7 +21,7 @@ export const POPUP_STRINGS = {
   modHover: ["Spieler-Hover-Cards", "Player hover cards", "بطاقات التمرير للاعب"],
   modCraft: ["Craft-Margen Inline", "Craft margins inline", "هوامش التصنيع"],
   modMarket: ["Markt & Case-Valuation", "Market & Case valuation", "السوق وتقييم الصناديق"],
-  modScrap: ["Schrottwert in BTC (Gear)", "Scrap floor in BTC (Gear)", "قيمة الخردة بـ BTC (المعدات)"],
+  modScrap: ["Schrottwert im Inventar (BTC)", "Inventory scrap floor (BTC)", "قيمة الخردة في المخزون (BTC)"],
   modWorkforce: ["Workforce-Umverteilung", "Workforce redistribution", "إعادة توزيع القوى العاملة"],
   modMuster: ["MU-Muster Header", "MU Muster header", "رأس حشد الوحدة العسكرية"],
   modBattle: ["Battle: Payout, DMG & +/- pro Hit", "Battle: Payout, DMG & +/- per hit", "المعركة: العائد والضرر و +/- لكل ضربة"],

@@ -66,7 +66,7 @@ export function buildUserscript() {
 // @name         Khorneflake - War Era Overlay
 // @namespace    https://warera.unikhorne.dev/
 // @version      ${version}
-// @description  Read-only in-game overlays for War Era (Battle HUD, Loot Radar, Mercenary Auctions, Craft Margins, Scrap Snipe, Case Luck & /me Drawer) powered by warera.unikhorne.dev.
+// @description  Read-only in-game overlays for War Era (Battle HUD, Loot Radar, Mercenary Auctions, Craft Margins, Inventory Scrap, Case Luck & /me Drawer) powered by warera.unikhorne.dev.
 // @author       UNIKHORNE
 // @match        https://app.warera.io/*
 // @match        https://warera.io/*
@@ -74,7 +74,9 @@ export function buildUserscript() {
 // @homepageURL  https://warera.unikhorne.dev/extension
 // @downloadURL  https://warera.unikhorne.dev/static/extension/khorneflake.user.js
 // @updateURL    https://warera.unikhorne.dev/static/extension/khorneflake.user.js
-// @grant        none
+// @grant        GM.xmlHttpRequest
+// @grant        GM_xmlhttpRequest
+// @connect      warera.unikhorne.dev
 // @run-at       document-idle
 // ==/UserScript==
 

@@ -52,9 +52,9 @@ import {
 } from "../extension/content/modules/battle-overlay.js";
 import {
   resolveScrapFloor,
-  formatScrapBadge,
-  parseEquipmentOfferPrice
+  formatScrapBadge
 } from "../extension/content/modules/scrap-overlay.js";
+import { createUserscriptFetch } from "../extension/content/bridge.js";
 import {
   parseCompactNumber,
   computeAuctionProfit,
@@ -457,7 +457,7 @@ test("adaptLiveFightCost und formatHitProfit berechnen DPH, Burst, 24h und +/- p
   assert.equal(badge.text, "+0.40 BTC/Hit");
 });
 
-test("resolveScrapFloor und formatScrapBadge berechnen Schrottwert in BTC und Scrap-Flips", () => {
+test("resolveScrapFloor und formatScrapBadge berechnen reinen Inventar-Schrottwert ohne SNIPE/Markt", () => {
   const floors = {
     common: { rarity: "common", label: "Common", dismantle_yield: 6, floor_btc: 2.52 },
     rare: { rarity: "rare", label: "Rare", dismantle_yield: 54, floor_btc: 22.68 }
@@ -469,21 +469,18 @@ test("resolveScrapFloor und formatScrapBadge berechnen Schrottwert in BTC und Sc
   assert.equal(rifle.rarity, "rare");
 
   const invBadge = formatScrapBadge(helmet3);
-  assert.equal(invBadge.isFlip, false);
   assert.equal(invBadge.badgeText, "Schrott 22.68 BTC");
+  assert.equal(invBadge.compactText, "♻ 22.68");
+  assert.ok(!invBadge.badgeText.includes("SNIPE"));
 
-  const flipBadge = formatScrapBadge(helmet3, 20.0);
-  assert.equal(flipBadge.isFlip, true);
-  assert.equal(flipBadge.isSnipe, true);
-  assert.equal(flipBadge.badgeText, "SNIPE +2.68 (+13%)");
-
-  // Knapp unter 3% Mindest-ROI -> kein SNIPE, nur normales Scrap-Plus
-  const tinyFlip = formatScrapBadge(helmet3, 22.4);
-  assert.equal(tinyFlip.isFlip, true);
-  assert.equal(tinyFlip.isSnipe, false);
-
-  assert.equal(parseEquipmentOfferPrice("1.531 inkl. Steuer"), 1.531);
-  assert.equal(parseEquipmentOfferPrice("21.40 incl. tax"), 21.4);
+  const scrapSrc = fs.readFileSync(
+    path.join(ROOT, "extension", "content", "modules", "scrap-overlay.js"),
+    "utf8"
+  );
+  const mainSrc = fs.readFileSync(path.join(ROOT, "extension", "content", "main.js"), "utf8");
+  assert.ok(!/\bsnipe\b/i.test(scrapSrc), "SNIPE darf nicht mehr in scrap-overlay.js stehen");
+  assert.ok(scrapSrc.includes("/inventory"), "scrap-overlay.js muss auf /inventory begrenzt sein");
+  assert.ok(!mainSrc.includes('route.type === "market") && m.scrapOverlay'));
 });
 
 test("resolveCraftSelection wechselt sauber zwischen Random und gezieltem Item", () => {
@@ -990,11 +987,18 @@ test("adaptLiveMarket behandelt delta_7d immer als Verhaeltnis (auch > 200 %)", 
 test("MeDrawerModule aktualisiert this._settings auch wenn der Drawer bereits gemountet ist", () => {
   const drawer = new MeDrawerModule();
   drawer.host = { remove() {} };
-  const langBtn = { textContent: "DE" };
+  const makeLangBtn = (code) => ({
+    attrs: { "data-we-lang": code },
+    style: {},
+    getAttribute(k) { return this.attrs[k] ?? null; },
+    setAttribute(k, v) { this.attrs[k] = v; }
+  });
+  const langBtns = [makeLangBtn("de"), makeLangBtn("en"), makeLangBtn("ar")];
   const closeBtn = { textContent: "Schließen" };
   const fakeDrawerEl = {
     dir: "ltr",
-    querySelector: (sel) => (sel === "#we-lang-toggle" ? langBtn : sel === "#we-drawer-close-btn" ? closeBtn : null)
+    querySelector: (sel) => (sel === "#we-drawer-close-btn" ? closeBtn : null),
+    querySelectorAll: (sel) => (sel === "[data-we-lang]" ? langBtns : [])
   };
   drawer.shadow = {
     querySelector: (sel) => (sel === ".we-drawer" ? fakeDrawerEl : null)
@@ -1005,7 +1009,8 @@ test("MeDrawerModule aktualisiert this._settings auch wenn der Drawer bereits ge
   assert.equal(drawer._settings.playerName, "NewName");
   assert.equal(drawer._settings.dataMode, "live");
   assert.equal(fakeDrawerEl.dir, "rtl");
-  assert.equal(langBtn.textContent, "AR");
+  assert.equal(langBtns[0].attrs["aria-pressed"], "false");
+  assert.equal(langBtns[2].attrs["aria-pressed"], "true");
   assert.equal(closeBtn.textContent, "إغلاق");
   setActiveLang("de");
 });
@@ -1566,4 +1571,39 @@ test("Loot-Radar On-Demand Deep-Scan ruft /api/loot/battle/<id> auf, cached 120s
   const bridgeSrc = fs.readFileSync(path.join(ROOT, "extension", "content", "bridge.js"), "utf8");
   assert.ok(bgSrc.includes("GET_LOOT_RADAR_DEEP"));
   assert.ok(bridgeSrc.includes("GET_LOOT_RADAR_DEEP"));
+});
+
+test("Safari/iOS Userscript nutzt GM.xmlHttpRequest mit @connect und bietet direkte DE/EN/AR-Sprachwahl im Drawer", async () => {
+  const { outPath } = buildUserscript();
+  const src = fs.readFileSync(outPath, "utf8");
+  assert.ok(src.includes("// @grant        GM.xmlHttpRequest"));
+  assert.ok(src.includes("// @grant        GM_xmlhttpRequest"));
+  assert.ok(src.includes("// @connect      warera.unikhorne.dev"));
+  assert.ok(!/\bsnipe\b/i.test(src), "SNIPE darf nicht mehr im Userscript-Bundle stehen");
+
+  // createUserscriptFetch wickelt GM.xmlHttpRequest als fetch-kompatibles Response-Objekt ein
+  const calls = [];
+  const gmFetch = createUserscriptFetch((opts) => {
+    calls.push(opts);
+    opts.onload({ status: 200, statusText: "OK", responseText: '{"ok":true,"v":1}' });
+  });
+  const res = await gmFetch("https://warera.unikhorne.dev/api/loot", {
+    method: "GET",
+    headers: { Accept: "application/json" }
+  });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, "https://warera.unikhorne.dev/api/loot");
+  assert.equal(res.ok, true);
+  assert.equal(res.status, 200);
+  assert.deepEqual(await res.json(), { ok: true, v: 1 });
+
+  // Direkte DE / EN / AR Auswahl im Drawer-Header (auch ohne Extension-Popup auf iOS/Safari)
+  const drawerSrc = fs.readFileSync(
+    path.join(ROOT, "extension", "content", "modules", "me-drawer.js"),
+    "utf8"
+  );
+  assert.ok(drawerSrc.includes('code: "de"'));
+  assert.ok(drawerSrc.includes('code: "en"'));
+  assert.ok(drawerSrc.includes('code: "ar"'));
+  assert.ok(drawerSrc.includes("data-we-lang"));
 });

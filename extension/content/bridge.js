@@ -19,6 +19,68 @@ function isUserscriptMode() {
   return Boolean(globalThis.__KHORNEFLAKE_USERSCRIPT__);
 }
 
+/**
+ * Erzeugt eine fetch-kompatible Funktion ueber GM.xmlHttpRequest / GM_xmlhttpRequest,
+ * damit Safari/iOS Userscripts (Quoid) und Tampermonkey ohne CORS/CSP-Blockade mit
+ * warera.unikhorne.dev kommunizieren koennen. Exportiert fuer Unit-Tests.
+ */
+export function createUserscriptFetch(gmXhrOverride = null) {
+  const gmXhr =
+    gmXhrOverride ||
+    (typeof GM !== "undefined" && typeof GM?.xmlHttpRequest === "function"
+      ? GM.xmlHttpRequest.bind(GM)
+      : null) ||
+    (typeof GM_xmlhttpRequest === "function" ? GM_xmlhttpRequest : null);
+
+  if (!gmXhr) {
+    return globalThis.fetch?.bind(globalThis);
+  }
+
+  return (url, init = {}) =>
+    new Promise((resolve, reject) => {
+      let settled = false;
+      const done = (res) => {
+        if (settled) return;
+        settled = true;
+        const status = Number(res?.status || 0);
+        const text = String(res?.responseText ?? res?.response ?? "");
+        resolve({
+          ok: status >= 200 && status < 300,
+          status,
+          statusText: String(res?.statusText || ""),
+          text: async () => text,
+          json: async () => JSON.parse(text)
+        });
+      };
+      const fail = (err) => {
+        if (settled) return;
+        settled = true;
+        reject(
+          err instanceof Error
+            ? err
+            : new Error(String(err?.error || err?.statusText || err || "GM.xmlHttpRequest error"))
+        );
+      };
+      try {
+        const ret = gmXhr({
+          method: init?.method || "GET",
+          url: String(url),
+          headers: init?.headers || {},
+          data: init?.body,
+          timeout: 15_000,
+          onload: done,
+          onerror: fail,
+          ontimeout: () => fail(new Error("GM.xmlHttpRequest timeout"))
+        });
+        if (ret && typeof ret.then === "function") {
+          ret.then(done, fail);
+        }
+      } catch (err) {
+        fail(err);
+      }
+    });
+}
+
 function getLocalSettings() {
   const defaultMode = isUserscriptMode() ? "live" : "demo";
   const storageKey = isUserscriptMode() ? USERSCRIPT_STORAGE_KEY : LOCAL_STORAGE_KEY;
@@ -68,8 +130,11 @@ export async function callBackground(message) {
     return response.data;
   }
 
-  // Fallback fuer lokale Demo-Sandbox
-  if (!localClient) localClient = new WareraApiClient();
+  // Fallback fuer lokale Demo-Sandbox & Safari/iOS Userscript
+  const userscriptFetch = isUserscriptMode() ? createUserscriptFetch() : undefined;
+  if (!localClient) {
+    localClient = new WareraApiClient(userscriptFetch ? { fetchImpl: userscriptFetch } : {});
+  }
   const settings = getLocalSettings();
 
   switch (message?.type) {
@@ -108,7 +173,8 @@ export async function callBackground(message) {
         try {
           cachedUserscriptUpdate = await fetchLatestExtensionInfo(
             settings.apiBaseUrl,
-            globalThis.__KHORNEFLAKE_VERSION__ || EXT_VERSION
+            globalThis.__KHORNEFLAKE_VERSION__ || EXT_VERSION,
+            userscriptFetch || fetch
           );
         } catch {
           return { updateAvailable: false };

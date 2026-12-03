@@ -4,7 +4,13 @@
 import { callBackground } from "../bridge.js";
 import { createShadowHost, escapeHtml, formatNumber, safeHttpsUrl } from "../styles.js";
 import { detectCurrentPlayerFromDom } from "../../shared/selectors.js";
-import { getActiveLang, isRtlLang, nextCycleLang, setActiveLang, tr } from "../../shared/i18n.js";
+import { getActiveLang, isRtlLang, setActiveLang, tr } from "../../shared/i18n.js";
+
+const LANG_OPTIONS = [
+  { code: "de", label: "DE", title: "Deutsch" },
+  { code: "en", label: "EN", title: "English" },
+  { code: "ar", label: "AR", title: "العربية" }
+];
 
 export class MeDrawerModule {
   constructor() {
@@ -30,8 +36,7 @@ export class MeDrawerModule {
       const drawer = this.shadow?.querySelector(".we-drawer");
       if (drawer) {
         drawer.dir = isRtlLang() ? "rtl" : "ltr";
-        const langBtn = drawer.querySelector("#we-lang-toggle");
-        if (langBtn) langBtn.textContent = getActiveLang().toUpperCase();
+        this._syncLangButtons(drawer);
         const closeBtn = drawer.querySelector("#we-drawer-close-btn");
         if (closeBtn) closeBtn.textContent = tr("Schließen", "Close", "إغلاق");
       }
@@ -51,14 +56,19 @@ export class MeDrawerModule {
     trigger.innerHTML = `<span class="we-drawer-trigger__dot"></span><span>KF</span>`;
     trigger.addEventListener("click", () => this.toggle(this._settings));
 
+    const langBtnsHtml = LANG_OPTIONS.map(
+      (opt) =>
+        `<button type="button" class="we-drawer__close" data-we-lang="${opt.code}" title="${opt.title}" style="padding:3px 6px;min-width:26px;">${opt.label}</button>`
+    ).join("");
+
     const drawer = document.createElement("aside");
     drawer.className = "we-drawer";
     drawer.dir = isRtlLang() ? "rtl" : "ltr";
     drawer.innerHTML = `
       <div class="we-drawer__header">
         <div class="we-drawer__title">Khorneflake · /me</div>
-        <div style="display:flex;align-items:center;gap:6px;">
-          <button type="button" class="we-drawer__close" id="we-lang-toggle" title="Switch language (DE / EN / AR)">${getActiveLang().toUpperCase()}</button>
+        <div style="display:flex;align-items:center;gap:4px;">
+          <div id="we-lang-group" role="group" aria-label="Language" style="display:inline-flex;align-items:center;gap:2px;">${langBtnsHtml}</div>
           <button type="button" class="we-drawer__close" id="we-drawer-close-btn">${escapeHtml(tr("Schließen", "Close", "إغلاق"))}</button>
         </div>
       </div>
@@ -71,16 +81,20 @@ export class MeDrawerModule {
       </div>
     `;
 
+    this._syncLangButtons(drawer);
     drawer.querySelector("#we-drawer-close-btn").addEventListener("click", () => this.close());
-    drawer.querySelector("#we-lang-toggle").addEventListener("click", async () => {
-      const nextLang = nextCycleLang(getActiveLang());
-      setActiveLang(nextLang);
-      await callBackground({ type: "SAVE_SETTINGS", payload: { language: nextLang } });
-      drawer.dir = isRtlLang(nextLang) ? "rtl" : "ltr";
-      drawer.querySelector("#we-lang-toggle").textContent = nextLang.toUpperCase();
-      drawer.querySelector("#we-drawer-close-btn").textContent = tr("Schließen", "Close", "إغلاق");
-      window.dispatchEvent(new CustomEvent("warera:settings-changed"));
-      await this.refresh();
+    drawer.querySelectorAll("[data-we-lang]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const nextLang = btn.getAttribute("data-we-lang");
+        if (!nextLang || nextLang === getActiveLang()) return;
+        setActiveLang(nextLang);
+        await callBackground({ type: "SAVE_SETTINGS", payload: { language: nextLang } });
+        drawer.dir = isRtlLang(nextLang) ? "rtl" : "ltr";
+        this._syncLangButtons(drawer);
+        drawer.querySelector("#we-drawer-close-btn").textContent = tr("Schließen", "Close", "إغلاق");
+        window.dispatchEvent(new CustomEvent("warera:settings-changed"));
+        await this.refresh();
+      });
     });
 
     shadow.appendChild(trigger);
@@ -89,6 +103,18 @@ export class MeDrawerModule {
 
     window.addEventListener("keydown", this._onKeyDown);
     this._settings = settings;
+  }
+
+  _syncLangButtons(drawer) {
+    if (!drawer || typeof drawer.querySelectorAll !== "function") return;
+    const active = getActiveLang();
+    drawer.querySelectorAll("[data-we-lang]").forEach((btn) => {
+      const isActive = btn.getAttribute("data-we-lang") === active;
+      btn.setAttribute("aria-pressed", isActive ? "true" : "false");
+      btn.style.background = isActive ? "rgba(56,189,248,0.28)" : "";
+      btn.style.borderColor = isActive ? "rgba(56,189,248,0.75)" : "";
+      btn.style.color = isActive ? "#e0f2fe" : "";
+    });
   }
 
   unmount() {

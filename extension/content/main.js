@@ -206,7 +206,7 @@ class WareraOverlayController {
       if (route.type === "craft" && m.workforceOverlay) {
         await this._safeRun("workforce", () => this.workforceOverlay.render(this.settings));
       }
-      if ((route.type === "inventory" || route.type === "market") && m.scrapOverlay) {
+      if (route.type === "inventory" && m.scrapOverlay) {
         await this._safeRun("scrap", () => this.scrapOverlay.render());
       }
       if (m.marketOverlay && document.querySelector('div[role="dialog"]')) {
@@ -280,7 +280,6 @@ class WareraOverlayController {
       if (m.workforceOverlay) await this._safeRun("workforce", () => this.workforceOverlay.render(this.settings));
     } else if (route.type === "market") {
       if (m.marketOverlay) await this._safeRun("market", () => this.marketOverlay.render());
-      if (m.scrapOverlay) await this._safeRun("scrap", () => this.scrapOverlay.render());
     }
   }
 }
