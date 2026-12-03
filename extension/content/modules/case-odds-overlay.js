@@ -163,14 +163,16 @@ export function parseCaseCountsFromDialog(dialog, odds) {
     mythic: 0
   };
 
-  // Finde das Label "Geöffnete Kisten insgesamt" (strikt unterhalb davon liegen die farbigen Zaehler)
+  // Finde das Label "Geöffnete Kisten insgesamt" (strikt die eigentliche Ueberschrift,
+  // NIEMALS einen umschliessenden Container, der auch die Zaehler-Reihe enthaelt!).
   const allEls = [...dialog.querySelectorAll("*")];
-  const openedLabelEl = allEls.find((el) => {
+  const openedLabelCandidates = allEls.filter((el) => {
     if (el.closest?.("[data-warera-overlay-id]")) return false;
-    if (el.children.length > 2) return false;
-    const t = (el.textContent || "").trim();
-    return /^(?:\d[\d.,\s]*)?\s*(?:Geöffnete Kisten|Opened cases|Cases opened)/i.test(t);
+    const t = (el.textContent || "").replace(/\s+/g, " ").trim();
+    return /^(?:\d[\d.,\s]*)?\s*(?:Geöffnete Kisten(?:\s+insgesamt)?|Opened cases(?:\s+in total)?|Cases opened(?:\s+in total)?|Total cases opened)$/i.test(t);
   });
+  // Tiefstes passendes Element waehlen (falls ein Wrapper nur die Label-Zeile umgibt, trotzdem das innerste)
+  const openedLabelEl = openedLabelCandidates[openedLabelCandidates.length - 1] || null;
 
   // Finde den ersten Aktions-Button ("ALLE ÖFFNEN" / "ÖFFNEN" / "SCHLIESSEN") als untere Grenze
   const firstActionBtn = [...dialog.querySelectorAll("button")].find((b) =>
@@ -281,8 +283,12 @@ export class CaseOddsOverlayModule {
   }
 
   render() {
-    const dialog = document.querySelector(DOM_SELECTORS.craftDialog);
-    if (!isCaseOpenDialog(dialog)) {
+    const dialogs =
+      typeof document.querySelectorAll === "function"
+        ? [...document.querySelectorAll(DOM_SELECTORS.craftDialog)]
+        : [document.querySelector?.(DOM_SELECTORS.craftDialog)].filter(Boolean);
+    const dialog = dialogs.find((d) => isCaseOpenDialog(d)) || null;
+    if (!dialog) {
       this.clear();
       return;
     }

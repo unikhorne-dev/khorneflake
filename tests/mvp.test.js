@@ -1657,3 +1657,53 @@ test("Drawer & Arabisch (Punkt 8): Einzahl Skillpunkt, keine Doppelung bei point
 
   setActiveLang("de");
 });
+
+test("Kisten-Bilanz findet Zaehler auch wenn Wrapper-Div Label + Zaehler-Reihe als 2 Kinder umschliest", () => {
+  // Bildet das echte WarEra-DOM nach: 2-Kind-Wrapper um "48 Geöffnete Kisten insgesamt" + Zaehler-Spans ohne Leerzeichen
+  const makeNode = (text, children = [], order = 0) => {
+    const node = {
+      textContent: text,
+      children,
+      parentElement: null,
+      _order: order,
+      closest: () => null,
+      contains(other) {
+        if (other === this) return true;
+        return this.children.some((c) => c.contains(other));
+      },
+      compareDocumentPosition(other) {
+        return this._order < other._order ? 4 : 2;
+      }
+    };
+    for (const c of children) c.parentElement = node;
+    return node;
+  };
+
+  const countNums = [13, 16, 9, 8, 1, 1];
+  const countSpans = countNums.map((n, i) => makeNode(String(n), [], 20 + i));
+  const countsRow = makeNode(countNums.join(""), countSpans, 19);
+  const labelSpan = makeNode("48 Geöffnete Kisten insgesamt", [], 11);
+  // Entscheidend: Wrapper hat genau 2 Kinder (Label + Zaehler-Reihe) und steht in Pre-Order VOR labelSpan!
+  const statsWrapper = makeNode("48 Geöffnete Kisten insgesamt13169811", [labelSpan, countsRow], 10);
+  const openAllBtn = makeNode("ALLE ÖFFNEN", [], 50);
+
+  const allNodes = [statsWrapper, labelSpan, countsRow, ...countSpans, openAllBtn];
+  const fakeDialog = {
+    textContent:
+      "ÖFFNEN 0.2% Mythic 1.3% Legendary 6.5% Epic 20% Rare 37% Uncommon 35% Common 48 Geöffnete Kisten insgesamt13169811ALLE ÖFFNEN",
+    querySelectorAll: (sel) => (sel === "button" ? [openAllBtn] : allNodes)
+  };
+
+  const odds = parseCaseOddsFromText(fakeDialog.textContent);
+  const parsed = parseCaseCountsFromDialog(fakeDialog, odds);
+  assert.ok(parsed, "parseCaseCountsFromDialog darf bei 2-Kind-Wrapper nicht null liefern");
+  assert.equal(parsed.total, 48);
+  assert.deepEqual(parsed.actualCounts, {
+    common: 13,
+    uncommon: 16,
+    rare: 9,
+    epic: 8,
+    legendary: 1,
+    mythic: 1
+  });
+});
