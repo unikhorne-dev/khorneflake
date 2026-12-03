@@ -1,6 +1,8 @@
 // Realistische Demo-Daten im exakten /api/ext/v1/*-Schema
 // fuer sofortige Vorfuehrung und als Fallback im Hybrid-Modus.
 
+import { tr } from "./i18n.js";
+
 const nowIso = () => new Date().toISOString();
 
 export const MOCK_PLAYERS = {
@@ -164,7 +166,15 @@ export function getMockMe(playerKey = "Unikhorne", displayName = null) {
       unit: { id: base.unit_id, name: base.unit_name }
     },
     alerts: [
-      { type: "skill_points", label: "3 offene Skillpunkte verfügbar", severity: "warn" },
+      {
+        type: "skill_points",
+        label: tr(
+          "3 offene Skillpunkte verfügbar",
+          "3 unspent skill points available",
+          "3 نقاط مهارة غير مستخدمة"
+        ),
+        severity: "warn"
+      },
       { type: "election", label: "Kongresswahl in DE läuft noch 6h", severity: "info" },
       {
         type: "muster",

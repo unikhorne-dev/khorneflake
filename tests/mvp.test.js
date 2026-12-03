@@ -1607,3 +1607,51 @@ test("Safari/iOS Userscript nutzt GM.xmlHttpRequest mit @connect und bietet dire
   assert.ok(drawerSrc.includes('code: "ar"'));
   assert.ok(drawerSrc.includes("data-we-lang"));
 });
+
+test("Drawer & Arabisch (Punkt 8): Einzahl Skillpunkt, keine Doppelung bei points_free, AR-Hinweis und RTL-Pfeile", () => {
+  const baseUrl = "https://warera.unikhorne.dev";
+
+  // Einzahl auf DE / EN / AR
+  setActiveLang("de");
+  const me1De = adaptLiveMe({ signals: { id: "u1", points_free: 1 }, now: [] }, baseUrl);
+  assert.equal(me1De.alerts[0].label, "1 offener Skillpunkt verfügbar");
+  assert.equal(me1De.player.name, "u1");
+
+  const meAnonDe = adaptLiveMe({ signals: {}, now: [] }, baseUrl);
+  assert.equal(meAnonDe.player.name, "Spieler");
+
+  setActiveLang("en");
+  const me1En = adaptLiveMe({ signals: { points_free: 1, banned: true }, now: [] }, baseUrl);
+  assert.equal(me1En.player.name, "Player");
+  assert.equal(me1En.alerts[0].label, "1 unspent skill point available");
+  assert.equal(me1En.alerts[1].label, "Account marked as banned");
+
+  setActiveLang("ar");
+  const me1Ar = adaptLiveMe({ signals: { points_free: 1, banned: true }, now: [] }, baseUrl);
+  assert.equal(me1Ar.player.name, "لاعب");
+  assert.equal(me1Ar.alerts[0].label, "نقطة مهارة واحدة غير مستخدمة");
+  assert.equal(me1Ar.alerts[1].label, "الحساب محظور");
+
+  // Keine Doppelung wenn der Server bereits eine points_free-Karte liefert
+  const meWithServerCard = adaptLiveMe(
+    {
+      signals: { name: "Khorne", points_free: 2 },
+      now: [{ key: "points_free", label_text: "Skill points", why_text: "You have 2 unspent skill points." }]
+    },
+    baseUrl
+  );
+  assert.equal(meWithServerCard.alerts.length, 1);
+  assert.equal(meWithServerCard.alerts[0].type, "points_free");
+
+  // Drawer-Render auf AR: Pfeile zeigen nach links (←) und Hinweise tragen dir="auto"
+  const drawer = new MeDrawerModule();
+  const fakeBody = { innerHTML: "", querySelector: () => null };
+  drawer._render(meWithServerCard, fakeBody, null, null);
+  assert.ok(fakeBody.innerHTML.includes('dir="auto"'));
+  assert.ok(fakeBody.innerHTML.includes("حشد الوحدة ←"));
+  assert.ok(fakeBody.innerHTML.includes("التصنيع ←"));
+  assert.ok(!fakeBody.innerHTML.includes("MU Muster →"));
+  assert.ok(!fakeBody.innerHTML.includes("Craft →"));
+
+  setActiveLang("de");
+});

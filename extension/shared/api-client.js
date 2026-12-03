@@ -12,7 +12,7 @@
 
 import { API_BASE_URL, CACHE_TTL_MS, EXT_VERSION } from "./config.js";
 import { TtlCache } from "./cache.js";
-import { resolveApiLang } from "./i18n.js";
+import { resolveApiLang, tr } from "./i18n.js";
 import {
   getMockBattle,
   getMockCraft,
@@ -54,20 +54,36 @@ function inferBuildFromSkills(skills) {
 export function adaptLiveMe(raw, baseUrl, fallbackName = null) {
   const sig = raw?.signals || {};
   const people = raw?.people || {};
-  const name = sig.name || fallbackName || sig.id || "Spieler";
+  const name = sig.name || fallbackName || sig.id || tr("Spieler", "Player", "لاعب");
   const id = sig.id || "";
   const muObj = sig.mu || people.mu || null;
   const countryObj = sig.country || people.country || null;
 
+  const nowCards = Array.isArray(raw?.now) ? raw.now : [];
+  const hasPointsFreeCard = nowCards.some((card) => card?.key === "points_free");
+
   const alerts = [];
-  if (Number(sig.points_free || 0) > 0) {
+  const ptsFree = Number(sig.points_free || 0);
+  if (ptsFree > 0 && !hasPointsFreeCard) {
+    const ptsLabel =
+      ptsFree === 1
+        ? tr(
+            "1 offener Skillpunkt verfügbar",
+            "1 unspent skill point available",
+            "نقطة مهارة واحدة غير مستخدمة"
+          )
+        : tr(
+            `${ptsFree} offene Skillpunkte verfügbar`,
+            `${ptsFree} unspent skill points available`,
+            `${ptsFree} نقاط مهارة غير مستخدمة`
+          );
     alerts.push({
       type: "skill_points",
-      label: `${sig.points_free} offene Skillpunkte verfügbar`,
+      label: ptsLabel,
       severity: "warn"
     });
   }
-  for (const card of raw?.now || []) {
+  for (const card of nowCards) {
     const label = [card.label_text, card.why_text].filter(Boolean).join(": ");
     if (label) {
       alerts.push({
@@ -78,7 +94,11 @@ export function adaptLiveMe(raw, baseUrl, fallbackName = null) {
     }
   }
   if (sig.banned) {
-    alerts.push({ type: "sanction", label: "Konto als gesperrt markiert", severity: "danger" });
+    alerts.push({
+      type: "sanction",
+      label: tr("Konto als gesperrt markiert", "Account marked as banned", "الحساب محظور"),
+      severity: "danger"
+    });
   }
 
   return {

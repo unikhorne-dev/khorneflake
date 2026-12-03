@@ -187,21 +187,22 @@ export class MeDrawerModule {
   _render(data, body, sourceEl, updateInfo = null) {
     const p = data.player || {};
     const buildClass = `we-badge--${escapeHtml(p.build || "hybrid")}`;
+    const arrow = isRtlLang() ? "←" : "→";
     const alertsHtml = (data.alerts || [])
       .map(
         (a) =>
-          `<div class="we-alert we-alert--${escapeHtml(a.severity || "info")}">${escapeHtml(a.label)}</div>`
+          `<div class="we-alert we-alert--${escapeHtml(a.severity || "info")}" dir="auto">${escapeHtml(a.label)}</div>`
       )
-      .join("") || `<div class="we-alert we-alert--ok">${escapeHtml(tr("Keine offenen Hinweise", "No open alerts", "لا توجد تنبيهات مفتوحة"))}</div>`;
+      .join("") || `<div class="we-alert we-alert--ok" dir="auto">${escapeHtml(tr("Keine offenen Hinweise", "No open alerts", "لا توجد تنبيهات مفتوحة"))}</div>`;
 
     const updateHtml = updateInfo?.updateAvailable
       ? `
         <div class="we-card" style="border-color:rgba(245,158,11,0.65);background:rgba(245,158,11,0.14);">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:4px;">
             <strong style="color:#fde68a;font-size:12.5px;">${escapeHtml(tr(`Update v${updateInfo.latestVersion} verfügbar`, `Update v${updateInfo.latestVersion} available`, `التحديث v${updateInfo.latestVersion} متاح`))}</strong>
-            <a class="we-link" style="font-size:11.5px;font-weight:700;" href="${escapeHtml(safeHttpsUrl(updateInfo.downloadUrl, "https://warera.unikhorne.dev/extension"))}" target="_blank" rel="noopener">Download →</a>
+            <a class="we-link" style="font-size:11.5px;font-weight:700;" href="${escapeHtml(safeHttpsUrl(updateInfo.downloadUrl, "https://warera.unikhorne.dev/extension"))}" target="_blank" rel="noopener">${escapeHtml(tr(`Download ${arrow}`, `Download ${arrow}`, `تنزيل ${arrow}`))}</a>
           </div>
-          ${updateInfo.notes ? `<div style="font-size:11.5px;color:#e2e8f0;">${escapeHtml(updateInfo.notes)}</div>` : ""}
+          ${updateInfo.notes ? `<div style="font-size:11.5px;color:#e2e8f0;" dir="auto">${escapeHtml(updateInfo.notes)}</div>` : ""}
         </div>
       `
       : "";
@@ -221,9 +222,9 @@ export class MeDrawerModule {
           ${p.unit?.name ? `<span class="we-badge">${escapeHtml(p.unit.name)}</span>` : ""}
         </div>
         <div style="display:flex;gap:12px;font-size:12px;">
-          <a class="we-link" href="${escapeHtml(safeHttpsUrl(data.links?.me, "https://warera.unikhorne.dev/me"))}" target="_blank" rel="noopener">${escapeHtml(tr("Volles /me →", "Full /me →", "عرض /me كامل →"))}</a>
-          <a class="we-link" href="${escapeHtml(safeHttpsUrl(data.links?.muster, "https://warera.unikhorne.dev/muster"))}" target="_blank" rel="noopener">MU Muster →</a>
-          <a class="we-link" href="${escapeHtml(safeHttpsUrl(data.links?.craft, "https://warera.unikhorne.dev/craft"))}" target="_blank" rel="noopener">Craft →</a>
+          <a class="we-link" href="${escapeHtml(safeHttpsUrl(data.links?.me, "https://warera.unikhorne.dev/me"))}" target="_blank" rel="noopener">${escapeHtml(tr(`Volles /me ${arrow}`, `Full /me ${arrow}`, `عرض /me كامل ${arrow}`))}</a>
+          <a class="we-link" href="${escapeHtml(safeHttpsUrl(data.links?.muster, "https://warera.unikhorne.dev/muster"))}" target="_blank" rel="noopener">${escapeHtml(tr(`MU Muster ${arrow}`, `MU Muster ${arrow}`, `حشد الوحدة ${arrow}`))}</a>
+          <a class="we-link" href="${escapeHtml(safeHttpsUrl(data.links?.craft, "https://warera.unikhorne.dev/craft"))}" target="_blank" rel="noopener">${escapeHtml(tr(`Craft ${arrow}`, `Craft ${arrow}`, `التصنيع ${arrow}`))}</a>
         </div>
       </div>
 
