@@ -1606,6 +1606,8 @@ test("Safari/iOS Userscript nutzt GM.xmlHttpRequest mit @connect und bietet dire
   assert.ok(drawerSrc.includes('code: "en"'));
   assert.ok(drawerSrc.includes('code: "ar"'));
   assert.ok(drawerSrc.includes("data-we-lang"));
+  assert.ok(drawerSrc.includes("we-drawer-version"));
+  assert.ok(drawerSrc.includes("EXT_VERSION"));
 });
 
 test("Drawer & Arabisch (Punkt 8): Einzahl Skillpunkt, keine Doppelung bei points_free, AR-Hinweis und RTL-Pfeile", () => {

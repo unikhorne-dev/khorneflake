@@ -3,8 +3,19 @@
 
 import { callBackground } from "../bridge.js";
 import { createShadowHost, escapeHtml, formatNumber, safeHttpsUrl } from "../styles.js";
+import { EXT_VERSION } from "../../shared/config.js";
 import { detectCurrentPlayerFromDom } from "../../shared/selectors.js";
 import { getActiveLang, isRtlLang, setActiveLang, tr } from "../../shared/i18n.js";
+
+function getDrawerVersion() {
+  try {
+    const mv = typeof chrome !== "undefined" ? chrome.runtime?.getManifest?.()?.version : null;
+    if (mv) return mv;
+  } catch {
+    // ignore outside extension runtime
+  }
+  return globalThis.__KHORNEFLAKE_VERSION__ || EXT_VERSION;
+}
 
 const LANG_OPTIONS = [
   { code: "de", label: "DE", title: "Deutsch" },
@@ -64,9 +75,10 @@ export class MeDrawerModule {
     const drawer = document.createElement("aside");
     drawer.className = "we-drawer";
     drawer.dir = isRtlLang() ? "rtl" : "ltr";
+    const versionLabel = `v${getDrawerVersion()}`;
     drawer.innerHTML = `
       <div class="we-drawer__header">
-        <div class="we-drawer__title">Khorneflake · /me</div>
+        <div class="we-drawer__title">Khorneflake <span id="we-drawer-version" style="font-size:11px;font-weight:500;opacity:0.7;">${escapeHtml(versionLabel)}</span> · /me</div>
         <div style="display:flex;align-items:center;gap:4px;">
           <div id="we-lang-group" role="group" aria-label="Language" style="display:inline-flex;align-items:center;gap:2px;">${langBtnsHtml}</div>
           <button type="button" class="we-drawer__close" id="we-drawer-close-btn">${escapeHtml(tr("Schließen", "Close", "إغلاق"))}</button>
