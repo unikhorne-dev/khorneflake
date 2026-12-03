@@ -60,7 +60,9 @@ export function adaptLiveMe(raw, baseUrl, fallbackName = null) {
   const countryObj = sig.country || people.country || null;
 
   const nowCards = Array.isArray(raw?.now) ? raw.now : [];
-  const hasPointsFreeCard = nowCards.some((card) => card?.key === "points_free");
+  const hasPointsFreeCard = nowCards.some(
+    (card) => card?.why?.k === "points_free" || card?.key === "points_free"
+  );
 
   const alerts = [];
   const ptsFree = Number(sig.points_free || 0);

@@ -1634,16 +1634,23 @@ test("Drawer & Arabisch (Punkt 8): Einzahl Skillpunkt, keine Doppelung bei point
   assert.equal(me1Ar.alerts[0].label, "نقطة مهارة واحدة غير مستخدمة");
   assert.equal(me1Ar.alerts[1].label, "الحساب محظور");
 
-  // Keine Doppelung wenn der Server bereits eine points_free-Karte liefert
+  // Keine Doppelung wenn der Server bereits eine points_free-Karte liefert (echte Server-Form: key="planner", why.k="points_free")
   const meWithServerCard = adaptLiveMe(
     {
       signals: { name: "Khorne", points_free: 2 },
-      now: [{ key: "points_free", label_text: "Skill points", why_text: "You have 2 unspent skill points." }]
+      now: [
+        {
+          key: "planner",
+          why: { k: "points_free", n: 2 },
+          label_text: "Skill planner",
+          why_text: "You have 2 unspent skill points."
+        }
+      ]
     },
     baseUrl
   );
   assert.equal(meWithServerCard.alerts.length, 1);
-  assert.equal(meWithServerCard.alerts[0].type, "points_free");
+  assert.equal(meWithServerCard.alerts[0].type, "planner");
 
   // Drawer-Render auf AR: Pfeile zeigen nach links (←) und Hinweise tragen dir="auto"
   const drawer = new MeDrawerModule();
