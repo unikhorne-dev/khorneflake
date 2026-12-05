@@ -40,6 +40,7 @@ import {
 import { MeDrawerModule } from "../extension/content/modules/me-drawer.js";
 import {
   formatWorkforceGainBadges,
+  computeWorkforcePanelLayout,
   renderWorkforceCardHtml
 } from "../extension/content/modules/workforce-overlay.js";
 import { formatMarketSummary, extractTileCasePrice } from "../extension/content/modules/market-overlay.js";
@@ -1713,4 +1714,31 @@ test("Kisten-Bilanz findet Zaehler auch wenn Wrapper-Div Label + Zaehler-Reihe a
     legendary: 1,
     mythic: 1
   });
+});
+
+test("Workforce-Overlay dockt auf Desktop neben dem Dialog an (rechts/links) und faellt mobil auf inline zurueck (#1)", () => {
+  // Desktop 1920x1080 mit zentriertem Dialog (Breite 560) -> rechts neben dem Dialog
+  const rightLayout = computeWorkforcePanelLayout({ left: 680, right: 1240, top: 80, bottom: 900 }, 1920, 1080);
+  assert.equal(rightLayout.mode, "side");
+  assert.equal(rightLayout.side, "right");
+  assert.equal(rightLayout.left, 1252);
+  assert.equal(rightLayout.width, 360);
+
+  // Wenig Platz rechts, genug Platz links -> links neben dem Dialog
+  const leftLayout = computeWorkforcePanelLayout({ left: 500, right: 1100, top: 60, bottom: 800 }, 1200, 900);
+  assert.equal(leftLayout.mode, "side");
+  assert.equal(leftLayout.side, "left");
+  assert.ok(leftLayout.width >= 280);
+  assert.ok(leftLayout.left >= 12);
+
+  // Schmaler Viewport (Mobile/Tablet) -> Fallback inline im Dialog
+  const mobileLayout = computeWorkforcePanelLayout({ left: 20, right: 390, top: 40, bottom: 700 }, 412, 892);
+  assert.equal(mobileLayout.mode, "inline");
+
+  // Side-Modus nutzt groessere Listen-Hoehe
+  const sideHtml = renderWorkforceCardHtml(
+    { status: "ok", moves: [{ name: "A", from_name: "X", to_name: "Y", value_day: 1.5 }] },
+    { sideMode: true }
+  );
+  assert.ok(sideHtml.includes("calc(72vh - 96px)"));
 });
