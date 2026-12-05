@@ -2,8 +2,9 @@
 // - Filtert kleine Inventar-Mini-Icons (< 30px) in der oberen Leiste von /market heraus.
 // - Nutzt in den 54px-HANDEL-Kacheln ultrakompakte Micro-Badges (wie im Inventar & Craft-Modal):
 //   - Rohstoffe: "+1.2%" / "-4.4%" (7d-Trend im Tooltip)
-//   - Cases: "♻ 17.8" (Zerlegewert), "Verk. 21.3" (Wert zu Verkaufspreisen) und
-//     "-31%" (bester der beiden Werte gegen den Preis), warera-tools#327
+//   - Cases: "Verk. 21.3" (Wert zu Verkaufspreisen), "-31%" (dieser Wert gegen den
+//     Preis) und "♻ 17.8" (Zerlegewert), warera-tools#327. Der Prozentwert steht
+//     immer direkt unter der Zahl, auf die er sich bezieht.
 
 import { callBackground } from "../bridge.js";
 import { pruneDisconnected } from "../styles.js";
@@ -109,9 +110,9 @@ export function formatMarketSummary(item, livePriceOverride = null) {
       isCase: true,
       isGoodDeal,
       badgeText: `${scrapText} · ${tr("zu Verkaufspreisen", "at sale prices")} ${sale.toFixed(2)} BTC (${pctLong})`,
-      compactLine1: `♻ ${short(scrap)}`,
-      compactLine2: `${tr("Verk.", "Sell")} ${short(sale)}`,
-      compactLine3: pctShort,
+      compactLine1: `${tr("Verk.", "Sell")} ${short(sale)}`,
+      compactLine2: pctShort,
+      compactLine3: `♻ ${short(scrap)}`,
       metaText: tr(
         "Zerlegewert: jeder Drop wird zerlegt. Zu Verkaufspreisen: jeder Drop mit dem höheren Wert aus Verkauf und Zerlegen.",
         "Scrap value: every drop is dismantled. At sale prices: every drop at the higher of selling and dismantling."
@@ -258,16 +259,16 @@ export class MarketOverlayModule {
       line1.textContent = summary.compactLine1;
       host.appendChild(line1);
 
-      // Die letzte Zeile traegt die Farbe (Preisvergleich), Werte davor bleiben neutral.
+      // Zeile 2 traegt die Farbe (Preisvergleich zur Zahl darueber), Zeile 3 bleibt neutral.
       if (summary.compactLine2) {
         const line2 = document.createElement("span");
-        line2.style.cssText = summary.compactLine3 ? MICRO_BASE_CSS : MICRO_BASE_CSS + toneCss;
+        line2.style.cssText = MICRO_BASE_CSS + toneCss;
         line2.textContent = summary.compactLine2;
         host.appendChild(line2);
       }
       if (summary.compactLine3) {
         const line3 = document.createElement("span");
-        line3.style.cssText = MICRO_BASE_CSS + toneCss;
+        line3.style.cssText = MICRO_BASE_CSS;
         line3.textContent = summary.compactLine3;
         host.appendChild(line3);
       }

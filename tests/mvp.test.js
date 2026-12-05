@@ -1740,9 +1740,10 @@ test("#3 Kistenbadge: Zerlegewert und Wert zu Verkaufspreisen aus /api/cases/ev"
   assert.equal(m.items.wooden, undefined);
 
   const s = formatMarketSummary(m.items.case2, 30.74);
-  assert.equal(s.compactLine1, "♻ 17.8");
-  assert.equal(s.compactLine2, "Verk. 21.3");
-  assert.equal(s.compactLine3, "-31%");
+  // Der Prozentwert steht direkt unter der Zahl, auf die er sich bezieht.
+  assert.equal(s.compactLine1, "Verk. 21.3");
+  assert.equal(s.compactLine2, "-31%");
+  assert.equal(s.compactLine3, "♻ 17.8");
   assert.equal(s.isGoodDeal, false);
   assert.equal(s.badgeText, "Zerlegewert 17.82 BTC · zu Verkaufspreisen 21.28 BTC (-30.8% zum Preis)");
   assert.ok(s.metaText.startsWith("Zerlegewert: jeder Drop wird zerlegt. Zu Verkaufspreisen:"));
@@ -1755,7 +1756,7 @@ test("#3 Kistenbadge: Zerlegewert und Wert zu Verkaufspreisen aus /api/cases/ev"
 
   setActiveLang("en");
   const en = formatMarketSummary(m.items.case2, 30.74);
-  assert.equal(en.compactLine2, "Sell 21.3");
+  assert.equal(en.compactLine1, "Sell 21.3");
   assert.equal(en.badgeText, "Scrap value 17.82 BTC · at sale prices 21.28 BTC (-30.8% vs. price)");
   setActiveLang("de");
 });
