@@ -40,7 +40,9 @@ import {
 import { MeDrawerModule } from "../extension/content/modules/me-drawer.js";
 import {
   formatWorkforceGainBadges,
-  renderWorkforceCardHtml
+  computeWorkforcePanelLayout,
+  renderWorkforceCardHtml,
+  WorkforceOverlayModule
 } from "../extension/content/modules/workforce-overlay.js";
 import { formatMarketSummary, extractTileCasePrice } from "../extension/content/modules/market-overlay.js";
 import {
@@ -1713,4 +1715,116 @@ test("Kisten-Bilanz findet Zaehler auch wenn Wrapper-Div Label + Zaehler-Reihe a
     legendary: 1,
     mythic: 1
   });
+});
+
+test("Workforce-Overlay dockt auf Desktop neben dem Dialog an (rechts/links) und faellt mobil auf inline zurueck (#1)", () => {
+  // Desktop 1920x1080 mit zentriertem Dialog (Breite 560) -> rechts neben dem Dialog
+  const rightLayout = computeWorkforcePanelLayout({ left: 680, right: 1240, top: 80, bottom: 900 }, 1920, 1080);
+  assert.equal(rightLayout.mode, "side");
+  assert.equal(rightLayout.side, "right");
+  assert.equal(rightLayout.left, 1252);
+  assert.equal(rightLayout.width, 360);
+
+  // Wenig Platz rechts, genug Platz links -> links neben dem Dialog
+  const leftLayout = computeWorkforcePanelLayout({ left: 500, right: 1100, top: 60, bottom: 800 }, 1200, 900);
+  assert.equal(leftLayout.mode, "side");
+  assert.equal(leftLayout.side, "left");
+  assert.ok(leftLayout.width >= 280);
+  assert.ok(leftLayout.left >= 12);
+
+  // Schmaler Viewport (Mobile/Tablet) -> Fallback inline im Dialog
+  const mobileLayout = computeWorkforcePanelLayout({ left: 20, right: 390, top: 40, bottom: 700 }, 412, 892);
+  assert.equal(mobileLayout.mode, "inline");
+
+  // Side-Modus nutzt groessere Listen-Hoehe
+  const sideHtml = renderWorkforceCardHtml(
+    { status: "ok", moves: [{ name: "A", from_name: "X", to_name: "Y", value_day: 1.5 }] },
+    { sideMode: true }
+  );
+  assert.ok(sideHtml.includes("calc(72vh - 96px)"));
+  assert.ok(sideHtml.includes('data-kf-wf-list="1"'));
+
+  // Runde 1 Nacharbeit (Befunde 3, 4, 5):
+  // (a) Dialog-Entfernung raeumt das Seitenpanel ueber _watchDialogRemoval sofort auf
+  const origMO = globalThis.MutationObserver;
+  const origWin = globalThis.window;
+  const origDoc = globalThis.document;
+  let moCallback = null;
+  let moDisconnected = false;
+  globalThis.MutationObserver = class {
+    constructor(cb) { moCallback = cb; }
+    observe() {}
+    disconnect() { moDisconnected = true; }
+  };
+  globalThis.window = {
+    innerWidth: 1920,
+    innerHeight: 1080,
+    addEventListener() {},
+    removeEventListener() {}
+  };
+  const docEl = { appendChild(el) { el.parentElement = docEl; } };
+  globalThis.document = { documentElement: docEl, body: docEl };
+
+  try {
+    const mod = new WorkforceOverlayModule();
+    let hostRemoved = false;
+    const listeners = {};
+    const fakeHost = {
+      style: { cssText: "" },
+      parentElement: null,
+      remove() { hostRemoved = true; this.parentElement = null; },
+      addEventListener(type, fn) { listeners[type] = fn; }
+    };
+    const fakeList = { style: { maxHeight: "220px" } };
+    const fakeCard = {
+      style: { cssText: "" },
+      querySelector: (sel) => (sel === "[data-kf-wf-list]" ? fakeList : null)
+    };
+    const fakeDialog = {
+      isConnected: true,
+      parentNode: docEl,
+      getBoundingClientRect: () =>
+        globalThis.window.innerWidth < 600
+          ? { left: 16, right: 396, top: 40, bottom: 700 }
+          : { left: 680, right: 1240, top: 80, bottom: 900 },
+      contains: () => false,
+      querySelectorAll: () => [],
+      appendChild(el) { el.parentElement = fakeDialog; }
+    };
+
+    mod.host = fakeHost;
+    mod.card = fakeCard;
+    mod.lastDialog = fakeDialog;
+    mod._bindOutsideClickGuard(fakeHost);
+    mod._applyLayout(fakeDialog);
+    mod._watchDialogRemoval(fakeDialog);
+
+    // (b) Outside-Click-Guard stoppt Propagation fuer pointerdown/mousedown/click
+    for (const evName of ["pointerdown", "mousedown", "mouseup", "click", "touchstart"]) {
+      let stopped = false;
+      assert.equal(typeof listeners[evName], "function", `Listener fuer ${evName} fehlt`);
+      listeners[evName]({ stopPropagation() { stopped = true; } });
+      assert.equal(stopped, true, `stopPropagation fuer ${evName} nicht aufgerufen`);
+    }
+
+    // (c) Dynamische Listenhöhe beim Wechsel Desktop <-> Mobile per Resize
+    assert.equal(mod.isSideMode, true);
+    assert.equal(fakeList.style.maxHeight, "calc(72vh - 96px)");
+    globalThis.window.innerWidth = 412;
+    mod._onResize();
+    assert.equal(mod.isSideMode, false);
+    assert.equal(fakeList.style.maxHeight, "220px");
+
+    // (d) Dialog schliessen (isConnected = false) -> Observer ruft clear() und entfernt Host
+    fakeDialog.isConnected = false;
+    moCallback();
+    assert.equal(hostRemoved, true);
+    assert.equal(moDisconnected, true);
+    assert.equal(mod.host, null);
+    assert.equal(mod.lastDialog, null);
+  } finally {
+    globalThis.MutationObserver = origMO;
+    globalThis.window = origWin;
+    globalThis.document = origDoc;
+  }
 });
