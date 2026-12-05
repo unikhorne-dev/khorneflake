@@ -52,7 +52,11 @@ import {
 } from "../extension/content/modules/battle-overlay.js";
 import {
   resolveScrapFloor,
-  formatScrapBadge
+  formatScrapBadge,
+  resolveGearCode,
+  parseCardRolls,
+  sellOrScrap,
+  formatVerdictBadge
 } from "../extension/content/modules/scrap-overlay.js";
 import { createUserscriptFetch } from "../extension/content/bridge.js";
 import {
@@ -1713,4 +1717,63 @@ test("Kisten-Bilanz findet Zaehler auch wenn Wrapper-Div Label + Zaehler-Reihe a
     legendary: 1,
     mythic: 1
   });
+});
+
+test("#321 Verkaufen oder Zerlegen: Wuerfe der Inventarkarte, Urteil wie /market, kein Urteil bei Abnutzung", () => {
+  const raw = {
+    rarities: [{ rarity: "rare", label: "Rare", dismantle_yield: 54, floor: 13.72, per_code: [{ code: "rifle" }, { code: "chest3" }] }],
+    curves: {
+      rifle: {
+        code: "rifle", label: "Rifle", stat_key: "attack",
+        points: [{ stat: 73, price: 13.96 }, { stat: 80, price: 15.0 }],
+        crit: [{ crit: 14, factor: 0.9834 }, { crit: 15, factor: 1.0424 }]
+      },
+      chest3: { code: "chest3", label: "Chest", stat_key: "armor", points: [{ stat: 15, price: 12.0 }], crit: null }
+    }
+  };
+  const craft = adaptLiveCraft(raw, "https://warera.unikhorne.dev");
+  assert.equal(craft.curves.rifle.prices[73], 13.96);
+  assert.equal(craft.curves.rifle.crit[14], 0.9834);
+  assert.equal(craft.curves.chest3.crit, null);
+
+  // Codes wie im Spiel: Basiscode, Skin mit Waffe im Namen, Skin ohne Stufe, Verbrauchsgut
+  assert.equal(resolveGearCode("rifle"), "rifle");
+  assert.equal(resolveGearCode("chest4"), "chest4");
+  assert.equal(resolveGearCode("rudolphSniper", "/skin-studio/skinsv2/rudolphSniper.png?v=1"), "sniper");
+  assert.equal(resolveGearCode("pumpkinHead", "/skin-studio/skinsv2/pumpkinHead.png"), null);
+  assert.equal(resolveGearCode("steak", "/images/itemsv2/steak.webp?v=4"), null);
+  assert.equal(resolveScrapFloor("rudolphSniper", { epic: { floor_btc: 41.2 } }, "/skin-studio/skinsv2/rudolphSniper.png")?.floor_btc, 41.2);
+
+  // Kartentext wie am 2026-12-05 im Inventar gelesen
+  assert.deepEqual(parseCardRolls("73\n14%\n100%", true), { stat: 73, crit: 14, durability: 100 });
+  assert.deepEqual(parseCardRolls("23\n40%", false), { stat: 23, crit: null, durability: 40 });
+  assert.deepEqual(parseCardRolls("25%\n46%", false), { stat: 25, crit: null, durability: 46 });
+  assert.equal(parseCardRolls("13%", false), null);
+
+  const floor = craft.floors.rifle;
+  // 73 Attack, 14 % Crit: 13.96 * 0.9834 = 13.728 >= 13.72 -> verkaufen, wie craft-panel.jsx
+  const sell = sellOrScrap({ stat: 73, crit: 14, durability: 100 }, craft.curves.rifle, floor);
+  assert.equal(sell.verdict, "sell");
+  assert.ok(Math.abs(sell.price - 13.96 * 0.9834) < 1e-9);
+  // Unbekannter Crit zaehlt mit Faktor 1 wie auf /market
+  assert.equal(sellOrScrap({ stat: 73, crit: 11, durability: 100 }, craft.curves.rifle, floor).price, 13.96);
+  // Unter dem Zerlegewert -> zerlegen
+  const scrap = sellOrScrap({ stat: 15, crit: null, durability: 100 }, craft.curves.chest3, floor);
+  assert.equal(scrap.verdict, "scrap");
+  // Abgenutzt: Preis und Zerlegewert, aber kein Urteil (warera-tools#325)
+  const worn = sellOrScrap({ stat: 73, crit: 14, durability: 32 }, craft.curves.rifle, floor);
+  assert.equal(worn.verdict, null);
+  // Wurf ohne Kurvenpunkt -> nichts erfinden
+  assert.equal(sellOrScrap({ stat: 99, crit: 14, durability: 100 }, craft.curves.rifle, floor), null);
+
+  assert.equal(formatVerdictBadge(sell).tone, "sell");
+  assert.equal(formatVerdictBadge(sell).line2, "13.7");
+  assert.ok(formatVerdictBadge(sell).tooltip.includes("13.73"));
+  assert.equal(formatVerdictBadge(scrap).line2, "♻ 13.7");
+  const wornBadge = formatVerdictBadge(worn);
+  assert.equal(wornBadge.tone, "worn");
+  assert.equal(wornBadge.line1, "♻ 13.7");
+  assert.ok(/(new|neu) 13.7$/.test(wornBadge.line2), wornBadge.line2);
+  assert.ok(/new item|neues St/.test(wornBadge.tooltip), wornBadge.tooltip);
+  assert.equal(formatVerdictBadge(null), null);
 });

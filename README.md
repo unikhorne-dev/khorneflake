@@ -5,7 +5,7 @@ Read-only browser extension (Manifest V3 for **Chrome, Opera GX, Edge, Brave & F
 ## Features
 - **Battle Attack/Defend Hover:** Live DPH, Burst, 24h potential, side bonus (`+35%`/`+20%`), bounty, contract payout and net `BTC/Hit` on hover over the Defend/Attack buttons (auto-refreshes on gear change).
 - **Mercenary Auctions (`/battles`):** Personal `BTC/Hit`, burst net profit and Break-Even `/ 1M` using exact Alliance, SR, Bunker, Cap & Full Order bonuses from `/api/contracts`.
-- **Inventory Scrap Value:** Compact scrap floor in BTC on your own inventory equipment items (no equipment market interaction).
+- **Inventory Sell or Scrap:** On your own inventory equipment, the scrap floor in BTC, the expected sale price for the exact roll and the verdict Sell or Scrap, by the same rule as /market. Items below 100% durability show the scrap value and the price for a new item, without a verdict. Read-only, no equipment market interaction.
 - **Craft Modal:** Two-line Random (`R`) vs. Targeted (`G`) margins per item plus live selection summary.
 - **Market & Case Odds:** Compact 7d deltas on resources, Case EV on cases, and live actual-vs-expected luck balance inside the Case Opening dialog.
 - **Workforce Redistribution:** Employee move suggestions inside the Workforce dialog (`/api/wirtschaft/moves`).
