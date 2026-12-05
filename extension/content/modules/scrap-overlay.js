@@ -192,9 +192,9 @@ export function formatVerdictBadge(result) {
     line2: `${tr("neu", "new", "جديد")} ${saleShort}`,
     tone: "worn",
     tooltip: tr(
-      `Zerlegewert ${scrap} BTC. ${sale} BTC ist der Preis für ein neues Stück. Bei ${result.durability} % Haltbarkeit gibt es kein Urteil.`,
-      `Scrap value ${scrap} BTC. ${sale} BTC is the price for a new item. No verdict at ${result.durability}% durability.`,
-      `قيمة التفكيك ${scrap} BTC. ${sale} BTC هو سعر قطعة جديدة. لا حكم عند متانة ${result.durability}%.`
+      `Zerlegewert ${scrap} BTC. ${sale} BTC ist der Preis für ein neues Stück. Unter 100 % Haltbarkeit gibt es kein Urteil.`,
+      `Scrap value ${scrap} BTC. ${sale} BTC is the price for a new item. No verdict below 100% durability.`,
+      `قيمة التفكيك ${scrap} BTC. ${sale} BTC هو سعر قطعة جديدة. لا حكم دون متانة 100%.`
     )
   };
 }
