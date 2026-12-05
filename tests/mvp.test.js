@@ -41,7 +41,8 @@ import { MeDrawerModule } from "../extension/content/modules/me-drawer.js";
 import {
   formatWorkforceGainBadges,
   computeWorkforcePanelLayout,
-  renderWorkforceCardHtml
+  renderWorkforceCardHtml,
+  WorkforceOverlayModule
 } from "../extension/content/modules/workforce-overlay.js";
 import { formatMarketSummary, extractTileCasePrice } from "../extension/content/modules/market-overlay.js";
 import {
@@ -1741,4 +1742,89 @@ test("Workforce-Overlay dockt auf Desktop neben dem Dialog an (rechts/links) und
     { sideMode: true }
   );
   assert.ok(sideHtml.includes("calc(72vh - 96px)"));
+  assert.ok(sideHtml.includes('data-kf-wf-list="1"'));
+
+  // Runde 1 Nacharbeit (Befunde 3, 4, 5):
+  // (a) Dialog-Entfernung raeumt das Seitenpanel ueber _watchDialogRemoval sofort auf
+  const origMO = globalThis.MutationObserver;
+  const origWin = globalThis.window;
+  const origDoc = globalThis.document;
+  let moCallback = null;
+  let moDisconnected = false;
+  globalThis.MutationObserver = class {
+    constructor(cb) { moCallback = cb; }
+    observe() {}
+    disconnect() { moDisconnected = true; }
+  };
+  globalThis.window = {
+    innerWidth: 1920,
+    innerHeight: 1080,
+    addEventListener() {},
+    removeEventListener() {}
+  };
+  const docEl = { appendChild(el) { el.parentElement = docEl; } };
+  globalThis.document = { documentElement: docEl, body: docEl };
+
+  try {
+    const mod = new WorkforceOverlayModule();
+    let hostRemoved = false;
+    const listeners = {};
+    const fakeHost = {
+      style: { cssText: "" },
+      parentElement: null,
+      remove() { hostRemoved = true; this.parentElement = null; },
+      addEventListener(type, fn) { listeners[type] = fn; }
+    };
+    const fakeList = { style: { maxHeight: "220px" } };
+    const fakeCard = {
+      style: { cssText: "" },
+      querySelector: (sel) => (sel === "[data-kf-wf-list]" ? fakeList : null)
+    };
+    const fakeDialog = {
+      isConnected: true,
+      parentNode: docEl,
+      getBoundingClientRect: () =>
+        globalThis.window.innerWidth < 600
+          ? { left: 16, right: 396, top: 40, bottom: 700 }
+          : { left: 680, right: 1240, top: 80, bottom: 900 },
+      contains: () => false,
+      querySelectorAll: () => [],
+      appendChild(el) { el.parentElement = fakeDialog; }
+    };
+
+    mod.host = fakeHost;
+    mod.card = fakeCard;
+    mod.lastDialog = fakeDialog;
+    mod._bindOutsideClickGuard(fakeHost);
+    mod._applyLayout(fakeDialog);
+    mod._watchDialogRemoval(fakeDialog);
+
+    // (b) Outside-Click-Guard stoppt Propagation fuer pointerdown/mousedown/click
+    for (const evName of ["pointerdown", "mousedown", "mouseup", "click", "touchstart"]) {
+      let stopped = false;
+      assert.equal(typeof listeners[evName], "function", `Listener fuer ${evName} fehlt`);
+      listeners[evName]({ stopPropagation() { stopped = true; } });
+      assert.equal(stopped, true, `stopPropagation fuer ${evName} nicht aufgerufen`);
+    }
+
+    // (c) Dynamische Listenhöhe beim Wechsel Desktop <-> Mobile per Resize
+    assert.equal(mod.isSideMode, true);
+    assert.equal(fakeList.style.maxHeight, "calc(72vh - 96px)");
+    globalThis.window.innerWidth = 412;
+    mod._onResize();
+    assert.equal(mod.isSideMode, false);
+    assert.equal(fakeList.style.maxHeight, "220px");
+
+    // (d) Dialog schliessen (isConnected = false) -> Observer ruft clear() und entfernt Host
+    fakeDialog.isConnected = false;
+    moCallback();
+    assert.equal(hostRemoved, true);
+    assert.equal(moDisconnected, true);
+    assert.equal(mod.host, null);
+    assert.equal(mod.lastDialog, null);
+  } finally {
+    globalThis.MutationObserver = origMO;
+    globalThis.window = origWin;
+    globalThis.document = origDoc;
+  }
 });

@@ -84,7 +84,7 @@ export function renderWorkforceCardHtml(data, opts = {}) {
   } else if (data?.status === "rate_limited") {
     rowsHtml = `<div style="font-size:12px;color:#fde68a;">${escapeHtml(tr(`Plan wird neu berechnet, bitte in ~${data.retryAfter || 15}s erneut öffnen.`, `Plan is rebuilding, please retry in ~${data.retryAfter || 15}s.`, `جاري إعادة حساب الخطة، يرجى المحاولة بعد ~${data.retryAfter || 15} ثانية.`))}</div>`;
   } else if (moves.length > 0) {
-    rowsHtml = `<div style="max-height:${listMaxHeight};overflow-y:auto;padding-right:2px;">${moves
+    rowsHtml = `<div data-kf-wf-list="1" style="max-height:${listMaxHeight};overflow-y:auto;padding-right:2px;">${moves
       .map((mv) => {
         const val = Number(mv?.value_day ?? 0);
         const sign = val > 0 ? "+" : "";
@@ -143,11 +143,18 @@ export class WorkforceOverlayModule {
     this.card = null;
     this.lastDialog = null;
     this.isSideMode = false;
+    this._dialogObserver = null;
     this._onResize = this._onResize.bind(this);
   }
 
   clear() {
-    window.removeEventListener("resize", this._onResize);
+    if (typeof window !== "undefined") {
+      window.removeEventListener("resize", this._onResize);
+    }
+    if (this._dialogObserver) {
+      this._dialogObserver.disconnect();
+      this._dialogObserver = null;
+    }
     if (this.host) {
       this.host.remove();
       this.host = null;
@@ -157,10 +164,42 @@ export class WorkforceOverlayModule {
     this.isSideMode = false;
   }
 
+  _checkDialogConnected() {
+    if (!this.lastDialog || !this.lastDialog.isConnected) {
+      this.clear();
+      return false;
+    }
+    return true;
+  }
+
+  _watchDialogRemoval(dialog) {
+    if (this._dialogObserver) {
+      this._dialogObserver.disconnect();
+      this._dialogObserver = null;
+    }
+    if (typeof MutationObserver === "undefined" || !dialog) return;
+    const observeTarget = dialog.parentNode || document.body || document.documentElement;
+    if (!observeTarget) return;
+    this._dialogObserver = new MutationObserver(() => {
+      this._checkDialogConnected();
+    });
+    this._dialogObserver.observe(observeTarget, { childList: true, subtree: true });
+  }
+
+  _bindOutsideClickGuard(host) {
+    if (!host || typeof host.addEventListener !== "function") return;
+    const stop = (ev) => ev.stopPropagation();
+    for (const type of ["pointerdown", "mousedown", "mouseup", "click", "touchstart"]) {
+      host.addEventListener(type, stop);
+    }
+  }
+
   _applyLayout(dialog) {
     if (!this.host || !this.card || !dialog?.isConnected) return;
     const rect = typeof dialog.getBoundingClientRect === "function" ? dialog.getBoundingClientRect() : null;
-    const layout = computeWorkforcePanelLayout(rect, window.innerWidth, window.innerHeight);
+    const vw = typeof window !== "undefined" ? window.innerWidth : 0;
+    const vh = typeof window !== "undefined" ? window.innerHeight : 0;
+    const layout = computeWorkforcePanelLayout(rect, vw, vh);
 
     if (layout.mode === "side") {
       this.isSideMode = true;
@@ -170,30 +209,31 @@ export class WorkforceOverlayModule {
       if (this.host.parentElement !== document.documentElement) {
         document.documentElement.appendChild(this.host);
       }
-      return;
+    } else {
+      this.isSideMode = false;
+      this.host.style.cssText = "";
+      this.card.style.cssText =
+        "margin:10px 12px 6px;border-color:rgba(245,158,11,0.45);border-left:4px solid #f59e0b;";
+      if (!dialog.contains(this.host)) {
+        const closeBtn = [...dialog.querySelectorAll("button")].find((b) =>
+          /schliessen|close/i.test(b.textContent || "")
+        );
+        if (closeBtn?.parentElement) {
+          closeBtn.parentElement.insertBefore(this.host, closeBtn);
+        } else {
+          dialog.appendChild(this.host);
+        }
+      }
     }
 
-    this.isSideMode = false;
-    this.host.style.cssText = "";
-    this.card.style.cssText =
-      "margin:10px 12px 6px;border-color:rgba(245,158,11,0.45);border-left:4px solid #f59e0b;";
-    if (!dialog.contains(this.host)) {
-      const closeBtn = [...dialog.querySelectorAll("button")].find((b) =>
-        /schliessen|close/i.test(b.textContent || "")
-      );
-      if (closeBtn?.parentElement) {
-        closeBtn.parentElement.insertBefore(this.host, closeBtn);
-      } else {
-        dialog.appendChild(this.host);
-      }
+    const listEl = typeof this.card.querySelector === "function" ? this.card.querySelector("[data-kf-wf-list]") : null;
+    if (listEl) {
+      listEl.style.maxHeight = this.isSideMode ? "calc(72vh - 96px)" : "220px";
     }
   }
 
   _onResize() {
-    if (!this.lastDialog || !this.lastDialog.isConnected) {
-      this.clear();
-      return;
-    }
+    if (!this._checkDialogConnected()) return;
     this._applyLayout(this.lastDialog);
   }
 
@@ -221,6 +261,7 @@ export class WorkforceOverlayModule {
     if (!playerQuery) return;
 
     const { host, shadow } = createShadowHost("workforce-moves");
+    this._bindOutsideClickGuard(host);
     this.host = host;
     this.lastDialog = dialog;
 
@@ -231,12 +272,16 @@ export class WorkforceOverlayModule {
     this.card = card;
 
     this._applyLayout(dialog);
-    window.addEventListener("resize", this._onResize);
+    this._watchDialogRemoval(dialog);
+    if (typeof window !== "undefined") {
+      window.addEventListener("resize", this._onResize);
+    }
 
     try {
       const data = await callBackground({ type: "GET_WORKFORCE_MOVES", playerQuery });
       if (!this.host?.isConnected || this.lastDialog !== dialog) return;
       card.innerHTML = renderWorkforceCardHtml(data, { sideMode: this.isSideMode });
+      this._applyLayout(dialog);
     } catch (err) {
       if (!this.host?.isConnected || this.lastDialog !== dialog) return;
       card.innerHTML = `
