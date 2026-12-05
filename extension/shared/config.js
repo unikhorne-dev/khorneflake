@@ -1,7 +1,7 @@
 // Zentrale Defaults, Rollen-Presets & Cache-TTLs fuer WarEra Tools Overlay
 
 export const API_BASE_URL = "https://warera.unikhorne.dev";
-export const EXT_VERSION = "0.2.8";
+export const EXT_VERSION = "0.2.9";
 
 export const ROLE_PRESETS = {
   all: {
