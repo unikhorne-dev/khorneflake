@@ -319,14 +319,20 @@ export function adaptLiveMarket(boardRaw, casesRaw, baseUrl) {
     const code = String(c.code || "").trim().toLowerCase();
     if (!code) continue;
     const price = Number(c.case_price ?? 0);
-    const ev = c.reference_ev ?? c.scrap_ev;
-    if (ev != null) {
+    // warera-tools#327: Zerlegewert (scrap_ev) und Wert zu Verkaufspreisen
+    // (sale_ev) wie auf /market?view=cases. Die Extension rechnet nichts nach.
+    // Der fruehere Rueckgriff auf reference_ev ist weg: der ist ein fester
+    // Schaetzwert der Community und kein Zerlegewert.
+    if (c.scrap_ev != null && Number.isFinite(Number(c.scrap_ev))) {
+      const sale = c.sale_ev != null && Number.isFinite(Number(c.sale_ev)) ? Number(c.sale_ev) : null;
       items[code] = {
         name: c.label || c.code,
         kind: "case",
         current_price: price,
         avg_7d: price,
-        fair_value_ev: Number(ev)
+        fair_value_ev: Number(c.scrap_ev),
+        sale_value_ev: sale,
+        sale_missing: sale != null && c.sale_missing != null ? Number(c.sale_missing) : null
       };
     }
   }

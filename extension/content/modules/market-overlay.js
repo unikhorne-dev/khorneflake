@@ -2,7 +2,8 @@
 // - Filtert kleine Inventar-Mini-Icons (< 30px) in der oberen Leiste von /market heraus.
 // - Nutzt in den 54px-HANDEL-Kacheln ultrakompakte Micro-Badges (wie im Inventar & Craft-Modal):
 //   - Rohstoffe: "+1.2%" / "-4.4%" (7d-Trend im Tooltip)
-//   - Cases: zweizeilig "EV 17.8" + "-41%" (Fair Value vs. Preis)
+//   - Cases: "♻ 17.8" (Zerlegewert), "Verk. 21.3" (Wert zu Verkaufspreisen) und
+//     "-31%" (bester der beiden Werte gegen den Preis), warera-tools#327
 
 import { callBackground } from "../bridge.js";
 import { pruneDisconnected } from "../styles.js";
@@ -79,20 +80,42 @@ export function formatMarketSummary(item, livePriceOverride = null) {
   const avg = item.avg_7d != null ? Number(item.avg_7d) : null;
 
   if (item.kind === "case" && item.fair_value_ev != null) {
-    const ev = Number(item.fair_value_ev);
-    const evDiffPct = price > 0 ? ((ev - price) / price) * 100 : 0;
-    const isGoodDeal = ev >= price;
-    const sign = evDiffPct >= 0 ? "+" : "";
-    const evShort = ev >= 100 ? Math.round(ev).toString() : ev.toFixed(1);
+    // fair_value_ev ist der Zerlegewert, sale_value_ev der Wert zu
+    // Verkaufspreisen (warera-tools#327). Fehlt der zweite (aelterer Stand der
+    // API), steht nur der Zerlegewert da.
+    const scrap = Number(item.fair_value_ev);
+    const sale =
+      item.sale_value_ev != null && Number.isFinite(Number(item.sale_value_ev)) ? Number(item.sale_value_ev) : null;
+    const best = sale ?? scrap;
+    const diffPct = price > 0 ? ((best - price) / price) * 100 : 0;
+    const isGoodDeal = best >= price;
+    const sign = diffPct >= 0 ? "+" : "";
+    const short = (v) => (v >= 100 ? Math.round(v).toString() : v.toFixed(1));
+    const pctShort = `${sign}${Math.round(diffPct)}%`;
+    const pctLong = `${sign}${diffPct.toFixed(1)}% ${tr("zum Preis", "vs. price")}`;
+    const scrapText = `${tr("Zerlegewert", "Scrap value")} ${scrap.toFixed(2)} BTC`;
+    if (sale == null) {
+      return {
+        isCase: true,
+        isGoodDeal,
+        badgeText: `${scrapText} (${pctLong})`,
+        compactLine1: `♻ ${short(scrap)}`,
+        compactLine2: pctShort,
+        compactLine3: null,
+        metaText: tr("Zerlegewert: jeder Drop wird zerlegt.", "Scrap value: every drop is dismantled.")
+      };
+    }
     return {
       isCase: true,
       isGoodDeal,
-      badgeText: `EV ${ev.toFixed(1)} (${sign}${evDiffPct.toFixed(1)}%)`,
-      compactLine1: `EV ${evShort}`,
-      compactLine2: `${sign}${Math.round(evDiffPct)}%`,
-      metaText: isGoodDeal
-        ? tr("Unter Fair Value", "Below Fair Value", "أقل من القيمة العادلة")
-        : tr("Über Fair Value", "Above Fair Value", "أعلى من القيمة العادلة")
+      badgeText: `${scrapText} · ${tr("zu Verkaufspreisen", "at sale prices")} ${sale.toFixed(2)} BTC (${pctLong})`,
+      compactLine1: `♻ ${short(scrap)}`,
+      compactLine2: `${tr("Verk.", "Sell")} ${short(sale)}`,
+      compactLine3: pctShort,
+      metaText: tr(
+        "Zerlegewert: jeder Drop wird zerlegt. Zu Verkaufspreisen: jeder Drop mit dem höheren Wert aus Verkauf und Zerlegen.",
+        "Scrap value: every drop is dismantled. At sale prices: every drop at the higher of selling and dismantling."
+      )
     };
   }
 
@@ -235,11 +258,18 @@ export class MarketOverlayModule {
       line1.textContent = summary.compactLine1;
       host.appendChild(line1);
 
+      // Die letzte Zeile traegt die Farbe (Preisvergleich), Werte davor bleiben neutral.
       if (summary.compactLine2) {
         const line2 = document.createElement("span");
-        line2.style.cssText = MICRO_BASE_CSS + toneCss;
+        line2.style.cssText = summary.compactLine3 ? MICRO_BASE_CSS : MICRO_BASE_CSS + toneCss;
         line2.textContent = summary.compactLine2;
         host.appendChild(line2);
+      }
+      if (summary.compactLine3) {
+        const line3 = document.createElement("span");
+        line3.style.cssText = MICRO_BASE_CSS + toneCss;
+        line3.textContent = summary.compactLine3;
+        host.appendChild(line3);
       }
 
       el.setAttribute("data-warera-market-enhanced", "1");
