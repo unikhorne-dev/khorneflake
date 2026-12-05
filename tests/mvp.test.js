@@ -52,6 +52,7 @@ import {
 } from "../extension/content/modules/battle-overlay.js";
 import {
   resolveScrapFloor,
+  resolveInventoryMarketEntry,
   formatScrapBadge
 } from "../extension/content/modules/scrap-overlay.js";
 import { createUserscriptFetch } from "../extension/content/bridge.js";
@@ -1713,4 +1714,54 @@ test("Kisten-Bilanz findet Zaehler auch wenn Wrapper-Div Label + Zaehler-Reihe a
     legendary: 1,
     mythic: 1
   });
+});
+
+test("Inventar-Marktpreise und Saison-Skins (#2): zeigt Schrottwert + Marktpreis und erkennt Skins ueber Seltenheitsfarbe", () => {
+  const craft = adaptLiveCraft(
+    {
+      prices: { scraps: { bid: 0.25 } },
+      rarities: [
+        {
+          rarity: "epic",
+          label: "Epic",
+          dismantle_yield: 162,
+          floor: 41.15,
+          cost: 60,
+          ev_best: 48.5,
+          ev_sell: 48.5,
+          per_code: [
+            { code: "sniper", label: "Sniper", ev_best: 52.3, ev_sell: 52.3 },
+            { code: "helmet4", label: "Epic Helmet", ev_best: 41.15, ev_sell: 38.0 }
+          ]
+        }
+      ]
+    },
+    "https://warera.unikhorne.dev"
+  );
+
+  // Sniper: Marktpreis 52.30 > Schrott 41.15 -> Verkaufen empfohlen
+  const sniperFloor = resolveScrapFloor("sniper", craft.floors);
+  const sniperMarket = resolveInventoryMarketEntry("sniper", craft.items);
+  const sniperBadge = formatScrapBadge(sniperFloor, sniperMarket);
+  assert.equal(sniperBadge.compactText, "♻ 41.15");
+  assert.equal(sniperBadge.marketCompactText, "🏷 52.30");
+  assert.equal(sniperBadge.recommendSell, true);
+  assert.ok(sniperBadge.tooltip.includes("52.30 BTC"));
+
+  // Epic Helmet: Marktpreis 38.00 < Schrott 41.15 -> Zerlegen empfohlen
+  const helmFloor = resolveScrapFloor("helmet4", craft.floors);
+  const helmMarket = resolveInventoryMarketEntry("helmet4", craft.items);
+  const helmBadge = formatScrapBadge(helmFloor, helmMarket);
+  assert.equal(helmBadge.marketCompactText, "🏷 38.00");
+  assert.equal(helmBadge.recommendSell, false);
+
+  // Saison-Skin ohne Standard-Code (z. B. Halloween-Kuerbis-Helm): ueber fallbackRarity erkannt
+  const pumpkinFloor = resolveScrapFloor("pumpkin_head", craft.floors, "/images/skins/pumpkin.png", "epic");
+  assert.equal(pumpkinFloor?.floor_btc, 41.15);
+  const pumpkinMarket = resolveInventoryMarketEntry("pumpkin_head", craft.items, "/images/skins/pumpkin.png", "epic");
+  assert.equal(pumpkinMarket?.sell_price, 48.5);
+
+  // Verbrauchsgueter bleiben auch mit fallbackRarity strikt ausgeschlossen
+  assert.equal(resolveScrapFloor("steak", craft.floors, "/images/skins/steak.png", "epic"), null);
+  assert.equal(resolveInventoryMarketEntry("cocain", craft.items, "/images/itemsv2/cocain.png", "epic"), null);
 });

@@ -195,10 +195,12 @@ export function adaptLiveCraft(raw, baseUrl) {
     }
 
     if (rarityKey && r.cost != null) {
+      const rSell = r.ev_sell != null ? Number(r.ev_sell) : null;
       items[rarityKey] = {
         name: r.label || r.rarity,
         craft_cost: Number(r.cost || 0),
         market_price: Number(r.ev_best ?? r.ev_sell ?? 0),
+        sell_price: rSell != null && Number.isFinite(rSell) && rSell > 0 ? rSell : null,
         margin: Number(r.margin ?? 0),
         margin_pct: Number(r.margin_pct ?? 0),
         trend_7d_pct: null
@@ -211,6 +213,7 @@ export function adaptLiveCraft(raw, baseUrl) {
       const randomCost = Number(r.cost ?? 0);
       const targetedCost = Number(r.cost_targeted ?? r.cost ?? 0);
       const val = Number(c.ev_best ?? c.ev_sell ?? c.median ?? 0);
+      const cSell = c.ev_sell != null ? Number(c.ev_sell) : c.median != null ? Number(c.median) : null;
       const randomMargin = val - randomCost;
       const randomMarginPct = randomCost > 0 ? (randomMargin / randomCost) * 100 : 0;
       const targetedMargin = val - targetedCost;
@@ -222,6 +225,7 @@ export function adaptLiveCraft(raw, baseUrl) {
         random_margin_pct: randomMarginPct,
         craft_cost: targetedCost,
         market_price: val,
+        sell_price: cSell != null && Number.isFinite(cSell) && cSell > 0 ? cSell : null,
         margin: targetedMargin,
         margin_pct: targetedMarginPct,
         trend_7d_pct: null
