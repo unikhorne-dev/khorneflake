@@ -178,7 +178,7 @@ export class WorkforceOverlayModule {
       this._dialogObserver = null;
     }
     if (typeof MutationObserver === "undefined" || !dialog) return;
-    const observeTarget = dialog.parentNode || document.body || document.documentElement;
+    const observeTarget = document.body || document.documentElement;
     if (!observeTarget) return;
     this._dialogObserver = new MutationObserver(() => {
       this._checkDialogConnected();

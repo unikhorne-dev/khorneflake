@@ -1744,17 +1744,29 @@ test("Workforce-Overlay dockt auf Desktop neben dem Dialog an (rechts/links) und
   assert.ok(sideHtml.includes("calc(72vh - 96px)"));
   assert.ok(sideHtml.includes('data-kf-wf-list="1"'));
 
-  // Runde 1 Nacharbeit (Befunde 3, 4, 5):
-  // (a) Dialog-Entfernung raeumt das Seitenpanel ueber _watchDialogRemoval sofort auf
+  // Runde 1 & 2 Nacharbeit:
+  // (a) Dialog-Entfernung (auch wenn ein Portal-Wrapper um den Dialog aus body entfernt wird)
+  //     raeumt das Seitenpanel ueber _watchDialogRemoval sofort auf
   const origMO = globalThis.MutationObserver;
   const origWin = globalThis.window;
   const origDoc = globalThis.document;
-  let moCallback = null;
+  const observers = [];
   let moDisconnected = false;
   globalThis.MutationObserver = class {
-    constructor(cb) { moCallback = cb; }
-    observe() {}
-    disconnect() { moDisconnected = true; }
+    constructor(cb) {
+      this._cb = cb;
+      this._target = null;
+      this._opts = null;
+      observers.push(this);
+    }
+    observe(target, opts) {
+      this._target = target;
+      this._opts = opts;
+    }
+    disconnect() {
+      moDisconnected = true;
+      this._target = null;
+    }
   };
   globalThis.window = {
     innerWidth: 1920,
@@ -1763,7 +1775,17 @@ test("Workforce-Overlay dockt auf Desktop neben dem Dialog an (rechts/links) und
     removeEventListener() {}
   };
   const docEl = { appendChild(el) { el.parentElement = docEl; } };
-  globalThis.document = { documentElement: docEl, body: docEl };
+  const body = {
+    children: [],
+    removeChild(child) {
+      child.isConnected = false;
+      for (const grandChild of child.children || []) grandChild.isConnected = false;
+      for (const obs of observers) {
+        if (obs._target === body || obs._target === docEl) obs._cb();
+      }
+    }
+  };
+  globalThis.document = { documentElement: docEl, body };
 
   try {
     const mod = new WorkforceOverlayModule();
@@ -1780,9 +1802,10 @@ test("Workforce-Overlay dockt auf Desktop neben dem Dialog an (rechts/links) und
       style: { cssText: "" },
       querySelector: (sel) => (sel === "[data-kf-wf-list]" ? fakeList : null)
     };
+    const portalWrapper = { isConnected: true, parentNode: body, children: [] };
     const fakeDialog = {
       isConnected: true,
-      parentNode: docEl,
+      parentNode: portalWrapper,
       getBoundingClientRect: () =>
         globalThis.window.innerWidth < 600
           ? { left: 16, right: 396, top: 40, bottom: 700 }
@@ -1791,6 +1814,8 @@ test("Workforce-Overlay dockt auf Desktop neben dem Dialog an (rechts/links) und
       querySelectorAll: () => [],
       appendChild(el) { el.parentElement = fakeDialog; }
     };
+    portalWrapper.children.push(fakeDialog);
+    body.children.push(portalWrapper);
 
     mod.host = fakeHost;
     mod.card = fakeCard;
@@ -1798,6 +1823,11 @@ test("Workforce-Overlay dockt auf Desktop neben dem Dialog an (rechts/links) und
     mod._bindOutsideClickGuard(fakeHost);
     mod._applyLayout(fakeDialog);
     mod._watchDialogRemoval(fakeDialog);
+
+    // Observer muss auf document.body (nicht auf portalWrapper) lauschen
+    assert.equal(observers.length, 1);
+    assert.equal(observers[0]._target, body);
+    assert.deepEqual(observers[0]._opts, { childList: true, subtree: true });
 
     // (b) Outside-Click-Guard stoppt Propagation fuer pointerdown/mousedown/click
     for (const evName of ["pointerdown", "mousedown", "mouseup", "click", "touchstart"]) {
@@ -1815,9 +1845,9 @@ test("Workforce-Overlay dockt auf Desktop neben dem Dialog an (rechts/links) und
     assert.equal(mod.isSideMode, false);
     assert.equal(fakeList.style.maxHeight, "220px");
 
-    // (d) Dialog schliessen (isConnected = false) -> Observer ruft clear() und entfernt Host
-    fakeDialog.isConnected = false;
-    moCallback();
+    // (d) Portal-Wrapper wird aus body entfernt -> Observer auf body feuert und raeumt auf
+    body.removeChild(portalWrapper);
+    assert.equal(fakeDialog.isConnected, false);
     assert.equal(hostRemoved, true);
     assert.equal(moDisconnected, true);
     assert.equal(mod.host, null);
