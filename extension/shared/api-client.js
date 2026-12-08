@@ -180,7 +180,14 @@ export function adaptLiveUser(u, baseUrl, lookups = {}) {
 export function adaptLiveCraft(raw, baseUrl) {
   const items = {};
   const floors = {};
+  const marketPrices = {};
   const scrapBid = Number(raw?.prices?.scraps?.bid ?? raw?.prices?.scraps?.price ?? 0);
+  const posPrice = (v) => {
+    if (v == null) return null;
+    const n = Number(v);
+    return Number.isFinite(n) && n > 0 ? n : null;
+  };
+  const rawCurves = raw?.curves || {};
 
   for (const r of raw?.rarities || []) {
     const rarityKey = String(r.rarity || r.label || "").trim().toLowerCase();
@@ -192,13 +199,19 @@ export function adaptLiveCraft(raw, baseUrl) {
     };
     if (rarityKey) {
       floors[rarityKey] = floorEntry;
+      const rarityMarket =
+        posPrice(r.ev_sell) ?? posPrice(r.median) ?? posPrice(r.market_price) ?? posPrice(r.ev_best);
+      if (rarityMarket != null) {
+        marketPrices[rarityKey] = rarityMarket;
+      }
     }
 
     if (rarityKey && r.cost != null) {
       items[rarityKey] = {
         name: r.label || r.rarity,
         craft_cost: Number(r.cost || 0),
-        market_price: Number(r.ev_best ?? r.ev_sell ?? 0),
+        market_price: Number(r.ev_best ?? r.ev_sell ?? r.median ?? 0),
+        sell_price: posPrice(r.ev_sell) ?? posPrice(r.median),
         margin: Number(r.margin ?? 0),
         margin_pct: Number(r.margin_pct ?? 0),
         trend_7d_pct: null
@@ -208,9 +221,20 @@ export function adaptLiveCraft(raw, baseUrl) {
       const code = String(c.code || "").trim().toLowerCase();
       if (!code) continue;
       floors[code] = floorEntry;
+      const rawCurve = rawCurves[code] || rawCurves[c.code] || null;
       const randomCost = Number(r.cost ?? 0);
       const targetedCost = Number(r.cost_targeted ?? r.cost ?? 0);
-      const val = Number(c.ev_best ?? c.ev_sell ?? c.median ?? 0);
+      const val = Number(
+        c.ev_best ?? c.ev_sell ?? c.median ?? rawCurve?.ev_best ?? rawCurve?.ev_sell ?? rawCurve?.median ?? 0
+      );
+      const sellPrice =
+        posPrice(c.ev_sell) ?? posPrice(c.median) ?? posPrice(rawCurve?.ev_sell) ?? posPrice(rawCurve?.median);
+      const medianPrice = posPrice(c.median) ?? posPrice(rawCurve?.median);
+      const refPrice =
+        sellPrice ?? posPrice(c.market_price) ?? posPrice(c.ev_best) ?? posPrice(rawCurve?.ev_best);
+      if (refPrice != null) {
+        marketPrices[code] = refPrice;
+      }
       const randomMargin = val - randomCost;
       const randomMarginPct = randomCost > 0 ? (randomMargin / randomCost) * 100 : 0;
       const targetedMargin = val - targetedCost;
@@ -222,6 +246,8 @@ export function adaptLiveCraft(raw, baseUrl) {
         random_margin_pct: randomMarginPct,
         craft_cost: targetedCost,
         market_price: val,
+        sell_price: sellPrice,
+        median_price: medianPrice,
         margin: targetedMargin,
         margin_pct: targetedMarginPct,
         trend_7d_pct: null
@@ -232,10 +258,14 @@ export function adaptLiveCraft(raw, baseUrl) {
   // Preis je Wurf und bei Waffen der Critfaktor, dieselben Zahlen wie das
   // Urteil auf /market (craft-panel.jsx).
   const curves = {};
-  const rawCurves = raw?.curves || {};
   for (const [key, k] of Object.entries(rawCurves)) {
     const code = String(k?.code || key || "").trim().toLowerCase();
-    if (!code || !Array.isArray(k?.points)) continue;
+    if (!code) continue;
+    const curveRef = posPrice(k?.ev_sell) ?? posPrice(k?.median) ?? posPrice(k?.ev_best);
+    if (curveRef != null && marketPrices[code] == null) {
+      marketPrices[code] = curveRef;
+    }
+    if (!Array.isArray(k?.points)) continue;
     const prices = {};
     for (const p of k.points) {
       if (Number.isFinite(Number(p?.stat)) && Number.isFinite(Number(p?.price))) {
@@ -251,6 +281,9 @@ export function adaptLiveCraft(raw, baseUrl) {
     curves[code] = {
       label: k.label || code,
       stat_key: k.stat_key || null,
+      ev_sell: posPrice(k?.ev_sell),
+      ev_best: posPrice(k?.ev_best),
+      median: posPrice(k?.median),
       prices,
       crit: Object.keys(crit).length ? crit : null
     };
@@ -262,6 +295,7 @@ export function adaptLiveCraft(raw, baseUrl) {
     floors,
     items,
     curves,
+    market_prices: marketPrices,
     source: "live"
   };
 }

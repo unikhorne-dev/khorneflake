@@ -56,7 +56,11 @@ import {
   resolveGearCode,
   parseCardRolls,
   sellOrScrap,
-  formatVerdictBadge
+  formatVerdictBadge,
+  classifyTileRarityFromRgb,
+  detectInventoryTileRarity,
+  resolveInventoryMarketPrice,
+  ScrapOverlayModule
 } from "../extension/content/modules/scrap-overlay.js";
 import { createUserscriptFetch } from "../extension/content/bridge.js";
 import {
@@ -1822,4 +1826,342 @@ test("#3 Kistenbadge: Zerlegewert und Wert zu Verkaufspreisen aus /api/cases/ev"
   assert.equal(en.compactLine1, "Sell 21.3");
   assert.equal(en.badgeText, "Scrap value 17.82 BTC · at sale prices 21.28 BTC (-30.8% vs. price)");
   setActiveLang("de");
+});
+
+test("#2 Inventar-Marktpreise aus /api/craft, Fallback ohne Marktpreis und Saison-Skins ueber Seltenheitsfarbe", async () => {
+  setActiveLang("de");
+
+  // 1) adaptLiveCraft extrahiert reine Verkaufspreise (ev_sell / median) sowie ev_best-Fallback in market_prices
+  const craft = adaptLiveCraft(
+    {
+      ready: true,
+      rarities: [
+        {
+          rarity: "rare",
+          label: "Rare",
+          dismantle_yield: 54,
+          floor: 13.72,
+          ev_sell: 15.1,
+          ev_best: 15.9,
+          per_code: [
+            { code: "helmet3", label: "Advanced Helmet", ev_sell: 16.4, ev_best: 17.0 },
+            { code: "chest3", label: "Advanced Chest", ev_best: 14.8 }
+          ]
+        },
+        {
+          rarity: "epic",
+          label: "Epic",
+          dismantle_yield: 162,
+          floor: 41.2,
+          ev_sell: 52.4,
+          cost: 60,
+          ev_best: 54.0,
+          per_code: [{ code: "sniper", label: "Sniper", ev_sell: 48.6, ev_best: 50.2 }]
+        }
+      ],
+      curves: {
+        rifle: {
+          code: "rifle",
+          label: "Rifle",
+          stat_key: "attack",
+          ev_sell: 14.5,
+          ev_best: 15.2,
+          median: 14.2,
+          points: [{ stat: 73, price: 14.6 }],
+          crit: [{ crit: 14, factor: 1.0 }]
+        },
+        sniper: {
+          code: "sniper",
+          label: "Sniper",
+          stat_key: "attack",
+          ev_sell: 48.6,
+          ev_best: 50.2,
+          median: 47.9,
+          points: [{ stat: 120, price: 55.0 }],
+          crit: [{ crit: 18, factor: 1.05 }]
+        }
+      }
+    },
+    "https://warera.unikhorne.dev"
+  );
+
+  // Bestehende Craft-EV-Felder bleiben unberuehrt, market_prices bevorzugt ev_sell vor ev_best
+  assert.equal(craft.items.sniper.market_price, 50.2);
+  assert.equal(craft.market_prices.sniper, 48.6);
+  assert.equal(craft.market_prices.helmet3, 16.4);
+  assert.equal(craft.market_prices.chest3, 14.8);
+  assert.equal(craft.market_prices.rifle, 14.5);
+  assert.equal(craft.market_prices.rare, 15.1); // auch ohne r.cost befuellt
+  assert.equal(craft.market_prices.epic, 52.4);
+  assert.equal(craft.curves.sniper.median, 47.9);
+
+  // 2) resolveInventoryMarketPrice + formatScrapBadge (mit Marktpreis & sauberem Fallback ohne Marktpreis)
+  const h3Price = resolveInventoryMarketPrice("helmet3", craft, "/images/itemsv2/helmet3.png", craft.floors.helmet3);
+  assert.deepEqual(h3Price, { price: 16.4, source: "item", key: "helmet3" });
+  const rudolphPrice = resolveInventoryMarketPrice(
+    "rudolphSniper",
+    craft,
+    "/skin-studio/skinsv2/rudolphSniper.png?v=1",
+    craft.floors.epic
+  );
+  assert.deepEqual(rudolphPrice, { price: 48.6, source: "item", key: "sniper" });
+
+  // Unbekannter Saison-Skin faellt auf Seltenheits-Referenzpreis zurueck
+  const pumpkinPrice = resolveInventoryMarketPrice(
+    "pumpkinHead",
+    craft,
+    "/skin-studio/skinsv2/pumpkinHead.png",
+    craft.floors.epic
+  );
+  assert.deepEqual(pumpkinPrice, { price: 52.4, source: "rarity", key: "epic" });
+
+  // Verbrauchsgueter bekommen niemals einen Markt-/Schrottpreis im Inventar-Badge
+  assert.equal(resolveInventoryMarketPrice("cocain", craft, "/images/itemsv2/cocain.png", craft.floors.epic), null);
+  assert.equal(resolveInventoryMarketPrice("steak", craft, "/images/itemsv2/steak.png", craft.floors.rare), null);
+
+  const badgeWithMarket = formatScrapBadge(craft.floors.helmet3, h3Price);
+  assert.equal(badgeWithMarket.compactLine1, "♻ 13.7");
+  assert.equal(badgeWithMarket.compactLine2, "Markt 16.4");
+  assert.ok(badgeWithMarket.badgeText.includes("Schrott 13.72 BTC"));
+  assert.ok(badgeWithMarket.badgeText.includes("Marktpreis 16.40 BTC"));
+  assert.ok(badgeWithMarket.tooltip.includes("16.40 BTC"));
+
+  const badgeRarityRef = formatScrapBadge(craft.floors.epic, pumpkinPrice);
+  assert.equal(badgeRarityRef.compactLine1, "♻ 41.2");
+  assert.equal(badgeRarityRef.compactLine2, "Markt 52.4");
+  assert.ok(badgeRarityRef.tooltip.includes("Markt-Ref. (Epic): 52.40 BTC"));
+
+  // Ohne Marktpreis: sauberer Fallback nur Zerlegewert
+  const floorsOnly = { floors: { rare: { rarity: "rare", label: "Rare", dismantle_yield: 54, floor_btc: 13.72 } } };
+  assert.equal(resolveInventoryMarketPrice("helmet3", floorsOnly, "", floorsOnly.floors.rare), null);
+  const badgeFallback = formatScrapBadge(floorsOnly.floors.rare, null);
+  assert.equal(badgeFallback.compactText, "♻ 13.72");
+  assert.equal(badgeFallback.compactLine2, null);
+  assert.equal(badgeFallback.badgeText, "Schrott 13.72 BTC");
+
+  // EN / AR Labels fuer Marktpreis und Verdict-Zeile 3
+  setActiveLang("en");
+  assert.equal(formatScrapBadge(craft.floors.helmet3, h3Price).compactLine2, "Mkt 16.4");
+  setActiveLang("ar");
+  assert.equal(formatScrapBadge(craft.floors.helmet3, h3Price).compactLine2, "سوق 16.4");
+  setActiveLang("de");
+
+  const sellVerdict = formatVerdictBadge({ price: 57.75, floor: 41.2, verdict: "sell", durability: 100 });
+  assert.equal(sellVerdict.line3, "♻ 41.2");
+  const scrapVerdict = formatVerdictBadge({ price: 12.0, floor: 13.72, verdict: "scrap", durability: 100 });
+  assert.equal(scrapVerdict.line3, "Markt 12.0");
+
+  // 3) Saison-Skins ueber Seltenheitsfarbe & Seltenheitsklasse erkennen (ohne Verbrauchsgueter zu treffen)
+  assert.equal(classifyTileRarityFromRgb(148, 163, 184), "common");
+  assert.equal(classifyTileRarityFromRgb(74, 222, 128), "uncommon");
+  assert.equal(classifyTileRarityFromRgb(96, 165, 250), "rare");
+  assert.equal(classifyTileRarityFromRgb(192, 132, 252), "epic");
+  assert.equal(classifyTileRarityFromRgb(251, 191, 36), "legendary");
+  assert.equal(classifyTileRarityFromRgb(245, 158, 11), "legendary"); // Tailwind amber-500
+  assert.equal(classifyTileRarityFromRgb(248, 113, 113), "mythic");
+  // Dunkle UI-Flaechen & weisse Schrift sind keine Seltenheit
+  assert.equal(classifyTileRarityFromRgb(15, 23, 42), null);
+  assert.equal(classifyTileRarityFromRgb(55, 65, 81), null);
+  assert.equal(classifyTileRarityFromRgb(255, 255, 255), null);
+
+  assert.equal(detectInventoryTileRarity({ style: { borderColor: "rgb(192, 132, 252)" } }), "epic");
+  assert.equal(detectInventoryTileRarity({ style: { border: "1px solid #fbbf24" } }), "legendary");
+  assert.equal(detectInventoryTileRarity({ className: "inv-slot rarity-mythic" }), "mythic");
+  assert.equal(detectInventoryTileRarity({ className: "border-emerald-500 bg-slate-800" }), "uncommon");
+  assert.equal(
+    detectInventoryTileRarity({ getAttribute: (k) => (k === "data-rarity" ? "rare" : null) }),
+    "rare"
+  );
+  // Common-Rahmen darf nicht von gruenem 100%-Haltbarkeitstext ueberschrieben werden
+  assert.equal(
+    detectInventoryTileRarity({
+      style: { borderColor: "rgb(148, 163, 184)" },
+      children: [{ children: [], textContent: "100%", style: { color: "rgb(74, 222, 128)" } }]
+    }),
+    "common"
+  );
+
+  // resolveScrapFloor: Saison-Skin mit fallbackRarity vs. Verbrauchsgut trotz fallbackRarity
+  assert.equal(
+    resolveScrapFloor("pumpkinHead", craft.floors, "/skin-studio/skinsv2/pumpkinHead.png", "epic")?.floor_btc,
+    41.2
+  );
+  assert.equal(
+    resolveScrapFloor("cocain", craft.floors, "/images/itemsv2/cocain.png", "epic"),
+    null
+  );
+  assert.equal(
+    resolveScrapFloor("case2", craft.floors, "/images/itemsv2/case2.png", "rare"),
+    null
+  );
+
+  // 4) End-to-End DOM-Render von ScrapOverlayModule auf /user/<id>/inventory
+  const origDoc = globalThis.document;
+  const origLoc = globalThis.location;
+  const origChrome = globalThis.chrome;
+  const origGcs = globalThis.getComputedStyle;
+
+  const makeEl = (tag, attrs = {}, opts = {}) => {
+    const attrMap = { ...attrs };
+    const el = {
+      tagName: tag.toUpperCase(),
+      attrs: attrMap,
+      style: opts.style ? { ...opts.style } : {},
+      className: opts.className || "",
+      textContent: opts.textContent || "",
+      innerText: opts.innerText,
+      children: [],
+      parentElement: null,
+      _appended: [],
+      isConnected: true,
+      getAttribute(k) {
+        if (k === "class" && this.className) return this.className;
+        return this.attrs[k] ?? null;
+      },
+      setAttribute(k, v) {
+        this.attrs[k] = String(v);
+      },
+      removeAttribute(k) {
+        delete this.attrs[k];
+      },
+      hasAttribute(k) {
+        return Object.prototype.hasOwnProperty.call(this.attrs, k);
+      },
+      closest(sel) {
+        if (sel.includes('role="dialog"') && opts.inDialog) return {};
+        if (sel.includes("data-warera-overlay-id") && this.hasAttribute("data-warera-overlay-id")) return this;
+        return null;
+      },
+      contains(other) {
+        if (other === this) return true;
+        return this.children.some((c) => c.contains?.(other));
+      },
+      appendChild(c) {
+        c.parentElement = this;
+        this.children.push(c);
+        this._appended.push(c);
+        return c;
+      },
+      append(...nodes) {
+        for (const n of nodes) this.appendChild(n);
+      },
+      remove() {
+        this.isConnected = false;
+      }
+    };
+    return el;
+  };
+
+  const makeTile = ({ code, src, alt, style, className, innerText, inDialog, computedBorder }) => {
+    const tile = makeEl("div", {}, { style, className, innerText });
+    const wrap = makeEl("div");
+    const imgAttrs = { src };
+    if (alt !== undefined) imgAttrs.alt = alt;
+    const img = makeEl("img", imgAttrs, { inDialog });
+    img._computedBorder = computedBorder || null;
+    tile._computedBorder = computedBorder || null;
+    wrap.appendChild(img);
+    tile.appendChild(wrap);
+    return { tile, img, code };
+  };
+
+  try {
+    // (a) Standard-Item ohne Rolls (zeigt Zerlegewert + Marktpreis)
+    const helmetTile = makeTile({
+      src: "/images/itemsv2/helmet3.png",
+      alt: "helmet3"
+    });
+    // (b) Unbekannter Saison-Skin ohne alt-Attribut mit Epic-Rahmenfarbe ueber getComputedStyle
+    const pumpkinTile = makeTile({
+      src: "/skin-studio/skinsv2/pumpkinHead.png",
+      computedBorder: "rgb(192, 132, 252)"
+    });
+    // (c) Waffen-Skin mit Wuerfen -> Urteil + Verkaufspreis + Zerlegewert
+    const rudolphTile = makeTile({
+      src: "/skin-studio/skinsv2/rudolphSniper.png?v=1",
+      alt: "rudolphSniper",
+      innerText: "120\n18%\n100%"
+    });
+    // (d) Pille ("60%") mit Epic-Rahmen darf KEIN Badge erhalten
+    const pillTile = makeTile({
+      src: "/images/itemsv2/cocain.png",
+      alt: "cocain",
+      innerText: "60%",
+      computedBorder: "rgb(192, 132, 252)"
+    });
+    // (e) Im Craft-Dialog ignoriert
+    const dialogTile = makeTile({
+      src: "/images/itemsv2/helmet3.png",
+      alt: "helmet3",
+      inDialog: true
+    });
+
+    const queryTargets = [helmetTile.img, pumpkinTile.img, rudolphTile.img, pillTile.img, dialogTile.img];
+    globalThis.location = { pathname: "/user/aaaaaaaaaaaaaaaaaaaaaaaa/inventory" };
+    globalThis.getComputedStyle = (node) => ({
+      borderColor: node?._computedBorder || ""
+    });
+    globalThis.chrome = {
+      runtime: {
+        sendMessage: async (msg) => {
+          assert.equal(msg.type, "GET_CRAFT");
+          return { ok: true, data: craft };
+        }
+      }
+    };
+    globalThis.document = {
+      createElement: (tag) => makeEl(tag),
+      querySelectorAll: (sel) => {
+        if (sel.includes("/skin-studio/")) return queryTargets;
+        return [];
+      }
+    };
+
+    const mod = new ScrapOverlayModule();
+    await mod.render();
+
+    // helmet3: Zerlegewert + Item-Marktpreis (16.4)
+    assert.equal(helmetTile.tile.attrs["data-warera-scrap-enhanced"], "1");
+    assert.equal(helmetTile.tile._appended.length, 2); // wrap + badge
+    const helmetBadge = helmetTile.tile._appended[1];
+    assert.equal(helmetBadge.children[0].textContent, "♻ 13.7");
+    assert.equal(helmetBadge.children[1].textContent, "Markt 16.4");
+
+    // pumpkinHead: ueber Epic-Rahmenfarbe erkannt -> Epic-Zerlegewert + Epic-Marktreferenz
+    assert.equal(pumpkinTile.tile.attrs["data-warera-scrap-enhanced"], "1");
+    const pumpkinBadge = pumpkinTile.tile._appended[1];
+    assert.equal(pumpkinBadge.attrs["data-warera-overlay-id"], "scrap-pumpkinhead");
+    assert.equal(pumpkinBadge.children[0].textContent, "♻ 41.2");
+    assert.equal(pumpkinBadge.children[1].textContent, "Markt 52.4");
+
+    // rudolphSniper: Wurfkurve -> Verkauf 57.8 + Zerlegewert 41.2
+    assert.equal(rudolphTile.tile.attrs["data-warera-scrap-enhanced"], "1");
+    const rudolphBadge = rudolphTile.tile._appended[1];
+    assert.equal(rudolphBadge.children[0].textContent, "Verkauf");
+    assert.equal(rudolphBadge.children[1].textContent, "57.8");
+    assert.equal(rudolphBadge.children[2].textContent, "♻ 41.2");
+
+    // Pille und Craft-Dialog werden uebersprungen
+    assert.equal(pillTile.img.attrs["data-warera-scrap-skip"], "1");
+    assert.equal(pillTile.tile._appended.length, 1);
+    assert.equal(dialogTile.tile._appended.length, 1);
+
+    // Fallback-Render ohne Marktpreis: nur einzeiliges ♻-Badge
+    const noPriceTile = makeTile({ src: "/images/itemsv2/helmet3.png", alt: "helmet3" });
+    globalThis.document.querySelectorAll = (sel) => (sel.includes("/skin-studio/") ? [noPriceTile.img] : []);
+    mod._cachedCraft = floorsOnly;
+    mod._cachedAt = Date.now();
+    await mod.render();
+    assert.equal(noPriceTile.tile._appended[1].textContent, "♻ 13.72");
+  } finally {
+    setActiveLang("de");
+    if (origDoc === undefined) delete globalThis.document;
+    else globalThis.document = origDoc;
+    if (origLoc === undefined) delete globalThis.location;
+    else globalThis.location = origLoc;
+    if (origChrome === undefined) delete globalThis.chrome;
+    else globalThis.chrome = origChrome;
+    if (origGcs === undefined) delete globalThis.getComputedStyle;
+    else globalThis.getComputedStyle = origGcs;
+  }
 });
