@@ -228,12 +228,40 @@ export function adaptLiveCraft(raw, baseUrl) {
       };
     }
   }
+  // Wurfkurven je Code fuer Verkaufen-oder-Zerlegen im Inventar (#321):
+  // Preis je Wurf und bei Waffen der Critfaktor, dieselben Zahlen wie das
+  // Urteil auf /market (craft-panel.jsx).
+  const curves = {};
+  const rawCurves = raw?.curves || {};
+  for (const [key, k] of Object.entries(rawCurves)) {
+    const code = String(k?.code || key || "").trim().toLowerCase();
+    if (!code || !Array.isArray(k?.points)) continue;
+    const prices = {};
+    for (const p of k.points) {
+      if (Number.isFinite(Number(p?.stat)) && Number.isFinite(Number(p?.price))) {
+        prices[Number(p.stat)] = Number(p.price);
+      }
+    }
+    const crit = {};
+    for (const c of k.crit || []) {
+      if (Number.isFinite(Number(c?.crit)) && Number.isFinite(Number(c?.factor))) {
+        crit[Number(c.crit)] = Number(c.factor);
+      }
+    }
+    curves[code] = {
+      label: k.label || code,
+      stat_key: k.stat_key || null,
+      prices,
+      crit: Object.keys(crit).length ? crit : null
+    };
+  }
   return {
     updated_at: new Date().toISOString(),
     craft_url: `${baseUrl}/craft`,
     scrap_bid: scrapBid,
     floors,
     items,
+    curves,
     source: "live"
   };
 }
@@ -319,14 +347,20 @@ export function adaptLiveMarket(boardRaw, casesRaw, baseUrl) {
     const code = String(c.code || "").trim().toLowerCase();
     if (!code) continue;
     const price = Number(c.case_price ?? 0);
-    const ev = c.reference_ev ?? c.scrap_ev;
-    if (ev != null) {
+    // warera-tools#327: Zerlegewert (scrap_ev) und Wert zu Verkaufspreisen
+    // (sale_ev) wie auf /market?view=cases. Die Extension rechnet nichts nach.
+    // Der fruehere Rueckgriff auf reference_ev ist weg: der ist ein fester
+    // Schaetzwert der Community und kein Zerlegewert.
+    if (c.scrap_ev != null && Number.isFinite(Number(c.scrap_ev))) {
+      const sale = c.sale_ev != null && Number.isFinite(Number(c.sale_ev)) ? Number(c.sale_ev) : null;
       items[code] = {
         name: c.label || c.code,
         kind: "case",
         current_price: price,
         avg_7d: price,
-        fair_value_ev: Number(ev)
+        fair_value_ev: Number(c.scrap_ev),
+        sale_value_ev: sale,
+        sale_missing: sale != null && c.sale_missing != null ? Number(c.sale_missing) : null
       };
     }
   }

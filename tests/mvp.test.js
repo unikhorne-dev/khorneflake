@@ -54,7 +54,11 @@ import {
 } from "../extension/content/modules/battle-overlay.js";
 import {
   resolveScrapFloor,
-  formatScrapBadge
+  formatScrapBadge,
+  resolveGearCode,
+  parseCardRolls,
+  sellOrScrap,
+  formatVerdictBadge
 } from "../extension/content/modules/scrap-overlay.js";
 import { createUserscriptFetch } from "../extension/content/bridge.js";
 import {
@@ -256,11 +260,12 @@ test("Live-Adapter mappen echte warera.unikhorne.dev Responses korrekt", () => {
 
   const market = adaptLiveMarket(
     { items: [{ code: "steel", label: "Steel", price: 14.2, delta_7d: -0.05 }] },
-    { cases: [{ code: "case2", label: "Case 2", case_price: 80, reference_ev: 92 }] },
+    { cases: [{ code: "case2", label: "Case 2", case_price: 80, scrap_ev: 92 }] },
     "https://warera.unikhorne.dev"
   );
   assert.equal(market.items.steel.current_price, 14.2);
   assert.equal(market.items.case2.fair_value_ev, 92);
+  assert.equal(market.items.case2.sale_value_ev, null);
 
   const muster = adaptLiveMuster(
     {
@@ -370,7 +375,7 @@ test("formatMarketSummary bewertet Rohstoffe (7d-Diff) und Cases (EV)", () => {
   });
   assert.equal(goodCase.isCase, true);
   assert.equal(goodCase.isGoodDeal, true);
-  assert.equal(goodCase.badgeText, "EV 92.0 (+15.0%)");
+  assert.equal(goodCase.badgeText, "Zerlegewert 92.00 BTC (+15.0% zum Preis)");
 });
 
 test("getBattleGradeClass und ROLE_PRESETS sind konsistent", () => {
@@ -910,15 +915,15 @@ test("i18n unterstuetzt DE/EN/AR inkl. RTL vollstaendig ohne ASCII-Umlaute und u
 
   setActiveLang("ar");
   assert.equal(tr("Schließen", "Close", "إغلاق"), "إغلاق");
-  assert.equal(formatMarketSummary({ name: "Case", kind: "case", current_price: 20, avg_7d: 20, fair_value_ev: 25 }).metaText, "أقل من القيمة العادلة");
+  assert.equal(formatMarketSummary({ name: "Case", kind: "case", current_price: 20, avg_7d: 20, fair_value_ev: 25 }).metaText, "Scrap value: every drop is dismantled.");
   assert.ok(resolveAuctionBonus(null).label.includes("أوامر كاملة"));
   setActiveLang("en");
   assert.equal(tr("Schließen", "Close", "إغلاق"), "Close");
-  assert.equal(formatMarketSummary({ name: "Case", kind: "case", current_price: 20, avg_7d: 20, fair_value_ev: 25 }).metaText, "Below Fair Value");
+  assert.equal(formatMarketSummary({ name: "Case", kind: "case", current_price: 20, avg_7d: 20, fair_value_ev: 25 }).metaText, "Scrap value: every drop is dismantled.");
   assert.ok(resolveAuctionBonus(null).label.includes("Assumed: full orders"));
   setActiveLang("de");
   assert.equal(tr("Schließen", "Close", "إغلاق"), "Schließen");
-  assert.equal(formatMarketSummary({ name: "Case", kind: "case", current_price: 20, avg_7d: 20, fair_value_ev: 25 }).metaText, "Unter Fair Value");
+  assert.equal(formatMarketSummary({ name: "Case", kind: "case", current_price: 20, avg_7d: 20, fair_value_ev: 25 }).metaText, "Zerlegewert: jeder Drop wird zerlegt.");
 
   const popupHtml = fs.readFileSync(path.join(ROOT, "extension", "popup", "popup.html"), "utf8");
   assert.ok(popupHtml.includes('<option value="ar">العربية</option>'));
@@ -1189,7 +1194,7 @@ test("Punkte 19-23: kein 7d aus delta_24h, kein +0.0 Schrott, Live-Kistenpreis, 
     liveTilePrice
   );
   assert.equal(caseSum.compactLine2, "-45%");
-  assert.equal(caseSum.badgeText, "EV 17.8 (-45.2%)");
+  assert.equal(caseSum.badgeText, "Zerlegewert 17.80 BTC (-45.2% zum Preis)");
 
   // Punkt 22: Nur echte Ausruestung (Code/srcHint), niemals Pille ("60%"), Essen oder Munition
   const floors = {
@@ -1857,4 +1862,108 @@ test("Workforce-Overlay dockt auf Desktop neben dem Dialog an (rechts/links) und
     globalThis.window = origWin;
     globalThis.document = origDoc;
   }
+});
+
+test("#321 Verkaufen oder Zerlegen: Wuerfe der Inventarkarte, Urteil wie /market, kein Urteil bei Abnutzung", () => {
+  const raw = {
+    rarities: [{ rarity: "rare", label: "Rare", dismantle_yield: 54, floor: 13.72, per_code: [{ code: "rifle" }, { code: "chest3" }] }],
+    curves: {
+      rifle: {
+        code: "rifle", label: "Rifle", stat_key: "attack",
+        points: [{ stat: 73, price: 13.96 }, { stat: 80, price: 15.0 }],
+        crit: [{ crit: 14, factor: 0.9834 }, { crit: 15, factor: 1.0424 }]
+      },
+      chest3: { code: "chest3", label: "Chest", stat_key: "armor", points: [{ stat: 15, price: 12.0 }], crit: null }
+    }
+  };
+  const craft = adaptLiveCraft(raw, "https://warera.unikhorne.dev");
+  assert.equal(craft.curves.rifle.prices[73], 13.96);
+  assert.equal(craft.curves.rifle.crit[14], 0.9834);
+  assert.equal(craft.curves.chest3.crit, null);
+
+  // Codes wie im Spiel: Basiscode, Skin mit Waffe im Namen, Skin ohne Stufe, Verbrauchsgut
+  assert.equal(resolveGearCode("rifle"), "rifle");
+  assert.equal(resolveGearCode("chest4"), "chest4");
+  assert.equal(resolveGearCode("rudolphSniper", "/skin-studio/skinsv2/rudolphSniper.png?v=1"), "sniper");
+  assert.equal(resolveGearCode("pumpkinHead", "/skin-studio/skinsv2/pumpkinHead.png"), null);
+  assert.equal(resolveGearCode("steak", "/images/itemsv2/steak.webp?v=4"), null);
+  assert.equal(resolveScrapFloor("rudolphSniper", { epic: { floor_btc: 41.2 } }, "/skin-studio/skinsv2/rudolphSniper.png")?.floor_btc, 41.2);
+
+  // Kartentext wie am 2026-12-05 im Inventar gelesen
+  assert.deepEqual(parseCardRolls("73\n14%\n100%", true), { stat: 73, crit: 14, durability: 100 });
+  assert.deepEqual(parseCardRolls("23\n40%", false), { stat: 23, crit: null, durability: 40 });
+  assert.deepEqual(parseCardRolls("25%\n46%", false), { stat: 25, crit: null, durability: 46 });
+  assert.equal(parseCardRolls("13%", false), null);
+
+  const floor = craft.floors.rifle;
+  // 73 Attack, 14 % Crit: 13.96 * 0.9834 = 13.728 >= 13.72 -> verkaufen, wie craft-panel.jsx
+  const sell = sellOrScrap({ stat: 73, crit: 14, durability: 100 }, craft.curves.rifle, floor);
+  assert.equal(sell.verdict, "sell");
+  assert.ok(Math.abs(sell.price - 13.96 * 0.9834) < 1e-9);
+  // Unbekannter Crit zaehlt mit Faktor 1 wie auf /market
+  assert.equal(sellOrScrap({ stat: 73, crit: 11, durability: 100 }, craft.curves.rifle, floor).price, 13.96);
+  // Unter dem Zerlegewert -> zerlegen
+  const scrap = sellOrScrap({ stat: 15, crit: null, durability: 100 }, craft.curves.chest3, floor);
+  assert.equal(scrap.verdict, "scrap");
+  // Abgenutzt: Preis und Zerlegewert, aber kein Urteil (warera-tools#325)
+  const worn = sellOrScrap({ stat: 73, crit: 14, durability: 32 }, craft.curves.rifle, floor);
+  assert.equal(worn.verdict, null);
+  // Wurf ohne Kurvenpunkt -> nichts erfinden
+  assert.equal(sellOrScrap({ stat: 99, crit: 14, durability: 100 }, craft.curves.rifle, floor), null);
+
+  assert.equal(formatVerdictBadge(sell).tone, "sell");
+  assert.equal(formatVerdictBadge(sell).line2, "13.7");
+  assert.ok(formatVerdictBadge(sell).tooltip.includes("13.73"));
+  assert.equal(formatVerdictBadge(scrap).line2, "♻ 13.7");
+  const wornBadge = formatVerdictBadge(worn);
+  assert.equal(wornBadge.tone, "worn");
+  assert.equal(wornBadge.line1, "♻ 13.7");
+  assert.ok(/(new|neu) 13.7$/.test(wornBadge.line2), wornBadge.line2);
+  assert.ok(/new item|neues St/.test(wornBadge.tooltip), wornBadge.tooltip);
+  assert.equal(formatVerdictBadge(null), null);
+});
+
+test("#3 Kistenbadge: Zerlegewert und Wert zu Verkaufspreisen aus /api/cases/ev", () => {
+  setActiveLang("de");
+  // Antwort von /api/cases/ev nach warera-tools#327, Case II vom 2026-12-05
+  const m = adaptLiveMarket(
+    { items: [] },
+    {
+      cases: [
+        { code: "case2", label: "Case II", case_price: 30.74, scrap_ev: 17.8211, sale_ev: 21.2846, sale_missing: 0, reference_ev: null },
+        { code: "case1", label: "Case I", case_price: 3.96, scrap_ev: 3.74, reference_ev: 3.518 },
+        { code: "wooden", label: "Wooden case", case_price: null, scrap_ev: null }
+      ]
+    },
+    "https://warera.unikhorne.dev"
+  );
+  // Werte kommen unveraendert aus der API, die Extension rechnet nichts nach.
+  assert.equal(m.items.case2.fair_value_ev, 17.8211);
+  assert.equal(m.items.case2.sale_value_ev, 21.2846);
+  assert.equal(m.items.case2.sale_missing, 0);
+  // Aelterer Stand ohne sale_ev: nur der Zerlegewert, und nie der Community-Wert.
+  assert.equal(m.items.case1.fair_value_ev, 3.74);
+  assert.equal(m.items.case1.sale_value_ev, null);
+  assert.equal(m.items.wooden, undefined);
+
+  const s = formatMarketSummary(m.items.case2, 30.74);
+  // Der Prozentwert steht direkt unter der Zahl, auf die er sich bezieht.
+  assert.equal(s.compactLine1, "Verk. 21.3");
+  assert.equal(s.compactLine2, "-31%");
+  assert.equal(s.compactLine3, "♻ 17.8");
+  assert.equal(s.isGoodDeal, false);
+  assert.equal(s.badgeText, "Zerlegewert 17.82 BTC · zu Verkaufspreisen 21.28 BTC (-30.8% zum Preis)");
+  assert.ok(s.metaText.startsWith("Zerlegewert: jeder Drop wird zerlegt. Zu Verkaufspreisen:"));
+
+  const alt = formatMarketSummary(m.items.case1, 3.96);
+  assert.equal(alt.compactLine1, "♻ 3.7");
+  assert.equal(alt.compactLine2, "-6%");
+  assert.equal(alt.compactLine3, null);
+  assert.equal(alt.badgeText, "Zerlegewert 3.74 BTC (-5.6% zum Preis)");
+
+  setActiveLang("en");
+  const en = formatMarketSummary(m.items.case2, 30.74);
+  assert.equal(en.compactLine1, "Sell 21.3");
+  assert.equal(en.badgeText, "Scrap value 17.82 BTC · at sale prices 21.28 BTC (-30.8% vs. price)");
+  setActiveLang("de");
 });
