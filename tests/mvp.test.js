@@ -1849,17 +1849,46 @@ test("#2 Inventar-Marktpreise aus /api/craft, Fallback ohne Marktpreis und Saiso
           ]
         },
         {
+          rarity: "common",
+          label: "Common",
+          dismantle_yield: 4,
+          floor: 1.0,
+          ev_sell: 1.1,
+          median: 0.9,
+          cost: 2.0,
+          ev_best: 1.2,
+          per_code: [{ code: "knife", label: "Knife", ev_best: 1.25 }]
+        },
+        {
           rarity: "epic",
           label: "Epic",
           dismantle_yield: 162,
           floor: 41.2,
           ev_sell: 52.4,
+          median: 51.0,
           cost: 60,
           ev_best: 54.0,
           per_code: [{ code: "sniper", label: "Sniper", ev_sell: 48.6, ev_best: 50.2 }]
+        },
+        {
+          rarity: "legendary",
+          label: "Legendary",
+          dismantle_yield: 486,
+          floor: 123.6,
+          ev_sell: 145.0,
+          ev_best: 150.0,
+          per_code: []
         }
       ],
       curves: {
+        knife: {
+          code: "knife",
+          label: "Knife",
+          stat_key: "attack",
+          ev_sell: 1.05,
+          ev_best: 1.15,
+          median: 0.95
+        },
         rifle: {
           code: "rifle",
           label: "Rifle",
@@ -1886,6 +1915,9 @@ test("#2 Inventar-Marktpreise aus /api/craft, Fallback ohne Marktpreis und Saiso
   );
 
   // Bestehende Craft-EV-Felder bleiben unberuehrt, market_prices bevorzugt ev_sell vor ev_best
+  assert.equal(craft.items.epic.market_price, 54.0);
+  assert.equal(craft.items.common.market_price, 1.2);
+  assert.equal(craft.items.knife.market_price, 1.25);
   assert.equal(craft.items.sniper.market_price, 50.2);
   assert.equal(craft.market_prices.sniper, 48.6);
   assert.equal(craft.market_prices.helmet3, 16.4);
@@ -1895,29 +1927,28 @@ test("#2 Inventar-Marktpreise aus /api/craft, Fallback ohne Marktpreis und Saiso
   assert.equal(craft.market_prices.epic, 52.4);
   assert.equal(craft.curves.sniper.median, 47.9);
 
-  // 2) resolveInventoryMarketPrice + formatScrapBadge (mit Marktpreis & sauberem Fallback ohne Marktpreis)
-  const h3Price = resolveInventoryMarketPrice("helmet3", craft, "/images/itemsv2/helmet3.png", craft.floors.helmet3);
+  // 2) resolveInventoryMarketPrice + formatScrapBadge (nur Item-spezifischer Marktpreis, sonst nur Zerlegewert)
+  const h3Price = resolveInventoryMarketPrice("helmet3", craft, "/images/itemsv2/helmet3.png");
   assert.deepEqual(h3Price, { price: 16.4, source: "item", key: "helmet3" });
   const rudolphPrice = resolveInventoryMarketPrice(
     "rudolphSniper",
     craft,
-    "/skin-studio/skinsv2/rudolphSniper.png?v=1",
-    craft.floors.epic
+    "/skin-studio/skinsv2/rudolphSniper.png?v=1"
   );
   assert.deepEqual(rudolphPrice, { price: 48.6, source: "item", key: "sniper" });
 
-  // Unbekannter Saison-Skin faellt auf Seltenheits-Referenzpreis zurueck
+  // Unbekannter Saison-Skin ohne zuordenbaren Gear-Code zeigt KEINEN Stufen-Durchschnitt auf der Kachel
   const pumpkinPrice = resolveInventoryMarketPrice(
     "pumpkinHead",
     craft,
     "/skin-studio/skinsv2/pumpkinHead.png",
     craft.floors.epic
   );
-  assert.deepEqual(pumpkinPrice, { price: 52.4, source: "rarity", key: "epic" });
+  assert.equal(pumpkinPrice, null);
 
   // Verbrauchsgueter bekommen niemals einen Markt-/Schrottpreis im Inventar-Badge
-  assert.equal(resolveInventoryMarketPrice("cocain", craft, "/images/itemsv2/cocain.png", craft.floors.epic), null);
-  assert.equal(resolveInventoryMarketPrice("steak", craft, "/images/itemsv2/steak.png", craft.floors.rare), null);
+  assert.equal(resolveInventoryMarketPrice("cocain", craft, "/images/itemsv2/cocain.png"), null);
+  assert.equal(resolveInventoryMarketPrice("steak", craft, "/images/itemsv2/steak.png"), null);
 
   const badgeWithMarket = formatScrapBadge(craft.floors.helmet3, h3Price);
   assert.equal(badgeWithMarket.compactLine1, "♻ 13.7");
@@ -1926,14 +1957,14 @@ test("#2 Inventar-Marktpreise aus /api/craft, Fallback ohne Marktpreis und Saiso
   assert.ok(badgeWithMarket.badgeText.includes("Marktpreis 16.40 BTC"));
   assert.ok(badgeWithMarket.tooltip.includes("16.40 BTC"));
 
-  const badgeRarityRef = formatScrapBadge(craft.floors.epic, pumpkinPrice);
-  assert.equal(badgeRarityRef.compactLine1, "♻ 41.2");
-  assert.equal(badgeRarityRef.compactLine2, "Markt 52.4");
-  assert.ok(badgeRarityRef.tooltip.includes("Markt-Ref. (Epic): 52.40 BTC"));
+  const badgeSkinScrapOnly = formatScrapBadge(craft.floors.epic, pumpkinPrice);
+  assert.equal(badgeSkinScrapOnly.compactText, "♻ 41.20");
+  assert.equal(badgeSkinScrapOnly.compactLine2, null);
+  assert.equal(badgeSkinScrapOnly.badgeText, "Schrott 41.20 BTC");
 
   // Ohne Marktpreis: sauberer Fallback nur Zerlegewert
   const floorsOnly = { floors: { rare: { rarity: "rare", label: "Rare", dismantle_yield: 54, floor_btc: 13.72 } } };
-  assert.equal(resolveInventoryMarketPrice("helmet3", floorsOnly, "", floorsOnly.floors.rare), null);
+  assert.equal(resolveInventoryMarketPrice("helmet3", floorsOnly, ""), null);
   const badgeFallback = formatScrapBadge(floorsOnly.floors.rare, null);
   assert.equal(badgeFallback.compactText, "♻ 13.72");
   assert.equal(badgeFallback.compactLine2, null);
@@ -1951,35 +1982,94 @@ test("#2 Inventar-Marktpreise aus /api/craft, Fallback ohne Marktpreis und Saiso
   const scrapVerdict = formatVerdictBadge({ price: 12.0, floor: 13.72, verdict: "scrap", durability: 100 });
   assert.equal(scrapVerdict.line3, "Markt 12.0");
 
-  // 3) Saison-Skins ueber Seltenheitsfarbe & Seltenheitsklasse erkennen (ohne Verbrauchsgueter zu treffen)
-  assert.equal(classifyTileRarityFromRgb(148, 163, 184), "common");
-  assert.equal(classifyTileRarityFromRgb(74, 222, 128), "uncommon");
-  assert.equal(classifyTileRarityFromRgb(96, 165, 250), "rare");
-  assert.equal(classifyTileRarityFromRgb(192, 132, 252), "epic");
-  assert.equal(classifyTileRarityFromRgb(251, 191, 36), "legendary");
-  assert.equal(classifyTileRarityFromRgb(245, 158, 11), "legendary"); // Tailwind amber-500
-  assert.equal(classifyTileRarityFromRgb(248, 113, 113), "mythic");
-  // Dunkle UI-Flaechen & weisse Schrift sind keine Seltenheit
-  assert.equal(classifyTileRarityFromRgb(15, 23, 42), null);
-  assert.equal(classifyTileRarityFromRgb(55, 65, 81), null);
-  assert.equal(classifyTileRarityFromRgb(255, 255, 255), null);
+  // 3) Saison-Skins ueber WarEra ItemFrame-Farben/Klassen erkennen (kein Grau-Fallback, kein Kind-Text-Leak)
+  const origGcsRgb = globalThis.getComputedStyle;
+  try {
+    // Grautoene ohne Saettigung (z. B. slate-400, gray-400, gray825/925) zaehlen NIE als Seltenheit
+    assert.equal(classifyTileRarityFromRgb(148, 163, 184), null);
+    assert.equal(classifyTileRarityFromRgb(156, 163, 175), null);
+    assert.equal(classifyTileRarityFromRgb(32, 48, 51), null);
+    assert.equal(classifyTileRarityFromRgb(13, 20, 22), null);
+    assert.equal(classifyTileRarityFromRgb(15, 23, 42), null);
+    assert.equal(classifyTileRarityFromRgb(55, 65, 81), null);
+    assert.equal(classifyTileRarityFromRgb(255, 255, 255), null);
 
-  assert.equal(detectInventoryTileRarity({ style: { borderColor: "rgb(192, 132, 252)" } }), "epic");
-  assert.equal(detectInventoryTileRarity({ style: { border: "1px solid #fbbf24" } }), "legendary");
-  assert.equal(detectInventoryTileRarity({ className: "inv-slot rarity-mythic" }), "mythic");
-  assert.equal(detectInventoryTileRarity({ className: "border-emerald-500 bg-slate-800" }), "uncommon");
-  assert.equal(
-    detectInventoryTileRarity({ getAttribute: (k) => (k === "data-rarity" ? "rare" : null) }),
-    "rare"
-  );
-  // Common-Rahmen darf nicht von gruenem 100%-Haltbarkeitstext ueberschrieben werden
-  assert.equal(
-    detectInventoryTileRarity({
-      style: { borderColor: "rgb(148, 163, 184)" },
-      children: [{ children: [], textContent: "100%", style: { color: "rgb(74, 222, 128)" } }]
-    }),
-    "common"
-  );
+    // Echte WarEra ItemFrame-Tokens aus Produktions-CSS (254163 / 2rnlxxhs7998r.css)
+    assert.equal(classifyTileRarityFromRgb(14, 53, 36), "uncommon"); // emerald825 #0e3524
+    assert.equal(classifyTileRarityFromRgb(22, 43, 86), "rare"); // blue825 #162b56
+    assert.equal(classifyTileRarityFromRgb(52, 33, 82), "epic"); // purple825 #342152
+    assert.equal(classifyTileRarityFromRgb(66, 30, 61), "epic"); // pink825 #421e3d (colorblind)
+    assert.equal(classifyTileRarityFromRgb(46, 47, 17), "legendary"); // yellow825 #2e2f11
+    assert.equal(classifyTileRarityFromRgb(52, 53, 19), "legendary"); // yellow800 #343513
+    assert.equal(classifyTileRarityFromRgb(76, 27, 28), "mythic"); // red825 #4c1b1c
+
+    // Klassische helle Tailwind-Farben fuer explizite Rahmen funktionieren weiter
+    assert.equal(classifyTileRarityFromRgb(74, 222, 128), "uncommon");
+    assert.equal(classifyTileRarityFromRgb(96, 165, 250), "rare");
+    assert.equal(classifyTileRarityFromRgb(192, 132, 252), "epic");
+    assert.equal(classifyTileRarityFromRgb(251, 191, 36), "legendary");
+    assert.equal(classifyTileRarityFromRgb(245, 158, 11), "legendary");
+    assert.equal(classifyTileRarityFromRgb(248, 113, 113), "mythic");
+
+    assert.equal(detectInventoryTileRarity({ style: { borderColor: "rgb(192, 132, 252)" } }), "epic");
+    assert.equal(detectInventoryTileRarity({ style: { border: "1px solid #fbbf24" } }), "legendary");
+    assert.equal(detectInventoryTileRarity({ className: "inv-slot rarity-mythic" }), "mythic");
+    assert.equal(detectInventoryTileRarity({ className: "border-emerald-500" }), "uncommon");
+    // Text-/Bg-/Grau-Hilfsklassen auf der Kachel sind KEIN sicheres Seltenheitsmerkmal
+    assert.equal(detectInventoryTileRarity({ className: "text-emerald-400 bg-green-500" }), null);
+    assert.equal(detectInventoryTileRarity({ className: "text-slate-400 border-slate-400" }), null);
+    assert.equal(
+      detectInventoryTileRarity({ getAttribute: (k) => (k === "data-rarity" ? "rare" : null) }),
+      "rare"
+    );
+
+    // Realistische Browser-getComputedStyle-Simulation (borderColor faellt auf currentcolor = color zurueck)
+    globalThis.getComputedStyle = (node) => ({
+      color: node?._csColor || "rgb(210, 218, 223)",
+      borderTopStyle: node?._csBorderStyle || "none",
+      borderColor: node?._csBorderColor || node?._csColor || "rgb(210, 218, 223)",
+      backgroundImage: node?._csBgImage || node?.style?.background || "none",
+      backgroundColor: node?._csBgColor || "rgba(0, 0, 0, 0)"
+    });
+    // Gruene Schrift ("100%") auf ungerahmter Kachel mit currentcolor-Leak darf NICHT uncommon liefern
+    assert.equal(
+      detectInventoryTileRarity({
+        _csColor: "rgb(74, 222, 128)",
+        children: [{ _csColor: "rgb(74, 222, 128)", textContent: "100%" }]
+      }),
+      null
+    );
+    // Unbekannte graue Kachel ohne ItemFrame-Signatur liefert null
+    assert.equal(
+      detectInventoryTileRarity({
+        _csBorderColor: "rgb(148, 163, 184)",
+        _csBorderStyle: "solid",
+        children: [{ _csColor: "rgb(74, 222, 128)", textContent: "100%" }]
+      }),
+      null
+    );
+    // Echter WarEra Common-Gradient (gray825 -> gray925) ohne Klassen-Hash wird sicher als common erkannt
+    assert.equal(
+      detectInventoryTileRarity({
+        _csBgImage: "linear-gradient(to top, rgb(32, 48, 51) 0%, rgb(13, 20, 22) 100%)",
+        children: [{ _csColor: "rgb(251, 146, 60)", textContent: "15%" }]
+      }),
+      "common"
+    );
+    // WarEra Epic ItemFrame darf bei abgenutztem Zustand (15% orange Progress-Balken) nicht ueberschrieben werden
+    assert.equal(
+      detectInventoryTileRarity({
+        className: "_1dnmndy274 _1dnmndy1jc _1dnmndy1dy",
+        _csBgImage: "linear-gradient(to top, rgb(52, 33, 82) 0%, rgb(13, 20, 22) 100%)",
+        _csBorderColor: "rgb(59, 37, 93)",
+        children: [{ _csColor: "rgb(251, 146, 60)", textContent: "15%" }]
+      }),
+      "epic"
+    );
+  } finally {
+    if (origGcsRgb === undefined) delete globalThis.getComputedStyle;
+    else globalThis.getComputedStyle = origGcsRgb;
+  }
 
   // resolveScrapFloor: Saison-Skin mit fallbackRarity vs. Verbrauchsgut trotz fallbackRarity
   assert.equal(
@@ -1996,10 +2086,54 @@ test("#2 Inventar-Marktpreise aus /api/craft, Fallback ohne Marktpreis und Saiso
   );
 
   // 4) End-to-End DOM-Render von ScrapOverlayModule auf /user/<id>/inventory
+  // Rekonstruierte Produktions-Fixture aus oeffentlichem app.warera.io JS/CSS-Bundle
+  // (Module 212788 ItemFrame, 873325 Item, 770549 ItemImage, 722513 Progress, 11611, 254163, 2rnlxxhs7998r.css);
+  // kein Mitschnitt aus einer eingeloggten Live-Sitzung.
   const origDoc = globalThis.document;
   const origLoc = globalThis.location;
   const origChrome = globalThis.chrome;
   const origGcs = globalThis.getComputedStyle;
+
+  const WARERA_CSS_THEME = {
+    gray825: "rgb(32, 48, 51)",
+    gray800: "rgb(37, 55, 58)",
+    gray925: "rgb(13, 20, 22)",
+    emerald825: "rgb(14, 53, 36)",
+    emerald800: "rgb(15, 60, 41)",
+    blue825: "rgb(22, 43, 86)",
+    blue800: "rgb(25, 48, 98)",
+    purple825: "rgb(52, 33, 82)",
+    purple800: "rgb(59, 37, 93)",
+    yellow825: "rgb(46, 47, 17)",
+    yellow800: "rgb(52, 53, 19)",
+    red825: "rgb(76, 27, 28)",
+    red800: "rgb(86, 30, 31)"
+  };
+  const WARERA_BORDER_CLASS_RGB = {
+    _1dnmndy18i: WARERA_CSS_THEME.gray800,
+    _1dnmndy11p: WARERA_CSS_THEME.emerald800,
+    _1dnmndy19v: WARERA_CSS_THEME.blue800,
+    _1dnmndy1dy: WARERA_CSS_THEME.purple800,
+    _1dnmndy1fb: "rgb(74, 33, 69)",
+    _1dnmndyuw: WARERA_CSS_THEME.yellow800,
+    _1dnmndyld: WARERA_CSS_THEME.red800
+  };
+  const RARITY_COLOR_SCHEME = {
+    common: "gray",
+    uncommon: "emerald",
+    rare: "blue",
+    epic: "purple",
+    legendary: "yellow",
+    mythic: "red"
+  };
+  const COLOR_SCHEME_BORDER_CLASS = {
+    gray: "_1dnmndy18i",
+    emerald: "_1dnmndy11p",
+    blue: "_1dnmndy19v",
+    purple: "_1dnmndy1dy",
+    yellow: "_1dnmndyuw",
+    red: "_1dnmndyld"
+  };
 
   const makeEl = (tag, attrs = {}, opts = {}) => {
     const attrMap = { ...attrs };
@@ -2013,6 +2147,9 @@ test("#2 Inventar-Marktpreise aus /api/craft, Fallback ohne Marktpreis und Saiso
       children: [],
       parentElement: null,
       _appended: [],
+      _csColor: opts.csColor || null,
+      _csBorderColor: opts.csBorderColor || null,
+      _csBorderStyle: opts.csBorderStyle || null,
       isConnected: true,
       getAttribute(k) {
         if (k === "class" && this.className) return this.className;
@@ -2052,55 +2189,157 @@ test("#2 Inventar-Marktpreise aus /api/craft, Fallback ohne Marktpreis und Saiso
     return el;
   };
 
-  const makeTile = ({ code, src, alt, style, className, innerText, inDialog, computedBorder }) => {
-    const tile = makeEl("div", {}, { style, className, innerText });
-    const wrap = makeEl("div");
+  // Baut ein Inventar-Tile exakt in der Verschachtelung von WarEra Item (873325) -> ItemFrame (212788) -> Box(48px) -> img
+  const makeWareraTile = ({
+    src,
+    alt,
+    rarity = null,
+    omitBorderClass = false,
+    innerText = "100%",
+    durabilityColor = "rgb(74, 222, 128)",
+    csColor,
+    csBorderColor,
+    csBorderStyle,
+    className,
+    inDialog = false
+  }) => {
+    const scheme = rarity ? RARITY_COLOR_SCHEME[rarity] : null;
+    const cls =
+      className !== undefined
+        ? className
+        : ["_1dnmndy274", "_1dnmndy1jc", !omitBorderClass && scheme ? COLOR_SCHEME_BORDER_CLASS[scheme] : ""]
+            .filter(Boolean)
+            .join(" ");
+    const bgGradient = scheme
+      ? `linear-gradient(to top, ${WARERA_CSS_THEME[`${scheme}825`]} 0%, ${WARERA_CSS_THEME.gray925} 100%)`
+      : undefined;
+    const tile = makeEl("div", {}, {
+      className: cls,
+      style: {
+        width: "48px",
+        minHeight: "48px",
+        boxSizing: "border-box",
+        ...(bgGradient ? { background: bgGradient } : {})
+      },
+      innerText,
+      csColor,
+      csBorderColor,
+      csBorderStyle
+    });
+    const imgBox = makeEl("div", {}, { style: { height: "48px" } });
     const imgAttrs = { src };
     if (alt !== undefined) imgAttrs.alt = alt;
     const img = makeEl("img", imgAttrs, { inDialog });
-    img._computedBorder = computedBorder || null;
-    tile._computedBorder = computedBorder || null;
-    wrap.appendChild(img);
-    tile.appendChild(wrap);
-    return { tile, img, code };
+    imgBox.appendChild(img);
+    tile.appendChild(imgBox);
+    // Progress-Kindelement (722513) mit gruener / oranger / roter Haltbarkeitsfarbe
+    const statsFlex = makeEl("div", {}, {});
+    const progressEl = makeEl(
+      "div",
+      {},
+      { textContent: innerText.split("\n").pop() || "100%", csColor: durabilityColor }
+    );
+    statsFlex.appendChild(progressEl);
+    tile.appendChild(statsFlex);
+    return { tile, img };
   };
 
   try {
-    // (a) Standard-Item ohne Rolls (zeigt Zerlegewert + Marktpreis)
-    const helmetTile = makeTile({
-      src: "/images/itemsv2/helmet3.png",
-      alt: "helmet3"
-    });
-    // (b) Unbekannter Saison-Skin ohne alt-Attribut mit Epic-Rahmenfarbe ueber getComputedStyle
-    const pumpkinTile = makeTile({
-      src: "/skin-studio/skinsv2/pumpkinHead.png",
-      computedBorder: "rgb(192, 132, 252)"
-    });
-    // (c) Waffen-Skin mit Wuerfen -> Urteil + Verkaufspreis + Zerlegewert
-    const rudolphTile = makeTile({
-      src: "/skin-studio/skinsv2/rudolphSniper.png?v=1",
-      alt: "rudolphSniper",
-      innerText: "120\n18%\n100%"
-    });
-    // (d) Pille ("60%") mit Epic-Rahmen darf KEIN Badge erhalten
-    const pillTile = makeTile({
-      src: "/images/itemsv2/cocain.png",
-      alt: "cocain",
-      innerText: "60%",
-      computedBorder: "rgb(192, 132, 252)"
-    });
-    // (e) Im Craft-Dialog ignoriert
-    const dialogTile = makeTile({
+    // (a) Standard-Item ohne Rolls (Rare ItemFrame): Zerlegewert + Item-Marktpreis (16.4)
+    const helmetTile = makeWareraTile({
       src: "/images/itemsv2/helmet3.png",
       alt: "helmet3",
+      rarity: "rare"
+    });
+    // (b) Saison-Skin (Epic ItemFrame) in abgenutztem Zustand (15% orange Progress-Balken) -> NUR ♻ 41.20 (kein Markt 52.4!)
+    const pumpkinTile = makeWareraTile({
+      src: "/skin-studio/skinsv2/pumpkinHead.png",
+      rarity: "epic",
+      innerText: "15%",
+      durabilityColor: "rgb(251, 146, 60)"
+    });
+    // (c) Legendary Saison-Skin ohne rotierte Border-Klasse (nur yellow825/gray925 Gradient) -> ♻ 123.60
+    const crownTile = makeWareraTile({
+      src: "/skinsv2/goldCrown.webp?v=5",
+      rarity: "legendary",
+      omitBorderClass: true
+    });
+    // (d) Common Saison-Skin ohne Border-Klasse (nur WarEra gray825/gray925 Gradient) -> ♻ 1.00
+    const commonSkinTile = makeWareraTile({
+      src: "/skinsv2/starterCap.webp?v=5",
+      rarity: "common",
+      omitBorderClass: true
+    });
+    // (e) Waffen-Skin mit Wuerfen -> Urteil + Verkaufspreis + Zerlegewert
+    const rudolphTile = makeWareraTile({
+      src: "/skin-studio/skinsv2/rudolphSniper.png?v=1",
+      alt: "rudolphSniper",
+      rarity: "epic",
+      innerText: "120\n18%\n100%"
+    });
+    // (f) Unbekannter Skin auf ungerahmter Kachel mit gruener "100%" Schrift (currentcolor-Leak) -> KEIN Badge!
+    const unstyledGreenTextSkin = makeWareraTile({
+      src: "/skin-studio/skinsv2/mysterySkin.png",
+      innerText: "100%",
+      csColor: "rgb(74, 222, 128)"
+    });
+    // (g) Unbekannter Skin mit neutralgrauem slate-400 Rahmen/Klasse -> KEIN Badge!
+    const grayUnknownSkin = makeWareraTile({
+      src: "/skin-studio/skinsv2/graySkin.png",
+      className: "text-slate-400 border-slate-400",
+      csBorderColor: "rgb(148, 163, 184)",
+      csBorderStyle: "solid"
+    });
+    // (h) Unbekanntes Event-Item unter /images/itemsv2/ trotz farbigem ItemFrame & Prozenttext -> KEIN Badge (Finding 4)!
+    const unknownItemWithFrame = makeWareraTile({
+      src: "/images/itemsv2/eventToken.png",
+      alt: "eventToken",
+      rarity: "epic",
+      innerText: "120\n18%\n100%"
+    });
+    // (i) Pille ("60%") mit Epic-Rahmen darf KEIN Badge erhalten
+    const pillTile = makeWareraTile({
+      src: "/images/itemsv2/cocain.png",
+      alt: "cocain",
+      rarity: "epic",
+      innerText: "60%"
+    });
+    // (j) Im Craft-Dialog ignoriert
+    const dialogTile = makeWareraTile({
+      src: "/images/itemsv2/helmet3.png",
+      alt: "helmet3",
+      rarity: "rare",
       inDialog: true
     });
 
-    const queryTargets = [helmetTile.img, pumpkinTile.img, rudolphTile.img, pillTile.img, dialogTile.img];
+    const queryTargets = [
+      helmetTile.img,
+      pumpkinTile.img,
+      crownTile.img,
+      commonSkinTile.img,
+      rudolphTile.img,
+      unstyledGreenTextSkin.img,
+      grayUnknownSkin.img,
+      unknownItemWithFrame.img,
+      pillTile.img,
+      dialogTile.img
+    ];
     globalThis.location = { pathname: "/user/aaaaaaaaaaaaaaaaaaaaaaaa/inventory" };
-    globalThis.getComputedStyle = (node) => ({
-      borderColor: node?._computedBorder || ""
-    });
+    globalThis.getComputedStyle = (node) => {
+      const clsTokens = String(node?.className || "").split(/\s+/);
+      const classBorder = clsTokens.map((t) => WARERA_BORDER_CLASS_RGB[t]).find(Boolean) || "";
+      const color = node?._csColor || "rgb(210, 218, 223)";
+      const hasGradient = /linear-gradient/i.test(String(node?.style?.background || ""));
+      return {
+        color,
+        borderTopStyle: node?._csBorderStyle || "none",
+        // Simuliert echtes CSS: ohne border-color erbt borderColor = currentcolor (= color)
+        borderColor: node?._csBorderColor || classBorder || color,
+        // Chromium liefert backgroundColor=rgba(0,0,0,0) wenn background linear-gradient nutzt
+        backgroundImage: hasGradient ? node.style.background : "none",
+        backgroundColor: hasGradient ? "rgba(0, 0, 0, 0)" : "rgb(13, 20, 22)"
+      };
+    };
     globalThis.chrome = {
       runtime: {
         sendMessage: async (msg) => {
@@ -2122,37 +2361,47 @@ test("#2 Inventar-Marktpreise aus /api/craft, Fallback ohne Marktpreis und Saiso
 
     // helmet3: Zerlegewert + Item-Marktpreis (16.4)
     assert.equal(helmetTile.tile.attrs["data-warera-scrap-enhanced"], "1");
-    assert.equal(helmetTile.tile._appended.length, 2); // wrap + badge
-    const helmetBadge = helmetTile.tile._appended[1];
+    assert.equal(helmetTile.tile._appended.length, 3); // imgBox + statsFlex + badge
+    const helmetBadge = helmetTile.tile._appended[2];
     assert.equal(helmetBadge.children[0].textContent, "♻ 13.7");
     assert.equal(helmetBadge.children[1].textContent, "Markt 16.4");
 
-    // pumpkinHead: ueber Epic-Rahmenfarbe erkannt -> Epic-Zerlegewert + Epic-Marktreferenz
+    // pumpkinHead: Epic-Zerlegewert (41.20), KEINE Stufen-Referenz Markt 52.4
     assert.equal(pumpkinTile.tile.attrs["data-warera-scrap-enhanced"], "1");
-    const pumpkinBadge = pumpkinTile.tile._appended[1];
+    const pumpkinBadge = pumpkinTile.tile._appended[2];
     assert.equal(pumpkinBadge.attrs["data-warera-overlay-id"], "scrap-pumpkinhead");
-    assert.equal(pumpkinBadge.children[0].textContent, "♻ 41.2");
-    assert.equal(pumpkinBadge.children[1].textContent, "Markt 52.4");
+    assert.equal(pumpkinBadge.textContent, "♻ 41.20");
+    assert.equal(pumpkinBadge.children.length, 0);
+
+    // goldCrown (Legendary via yellow825 Gradient) & starterCap (Common via gray825 Gradient)
+    assert.equal(crownTile.tile._appended[2].textContent, "♻ 124");
+    assert.equal(commonSkinTile.tile._appended[2].textContent, "♻ 1.00");
 
     // rudolphSniper: Wurfkurve -> Verkauf 57.8 + Zerlegewert 41.2
     assert.equal(rudolphTile.tile.attrs["data-warera-scrap-enhanced"], "1");
-    const rudolphBadge = rudolphTile.tile._appended[1];
+    const rudolphBadge = rudolphTile.tile._appended[2];
     assert.equal(rudolphBadge.children[0].textContent, "Verkauf");
     assert.equal(rudolphBadge.children[1].textContent, "57.8");
     assert.equal(rudolphBadge.children[2].textContent, "♻ 41.2");
 
-    // Pille und Craft-Dialog werden uebersprungen
+    // Ungerahmter Skin mit gruener Schrift, grauer Skin, unbekanntes Event-Item, Pille und Dialog werden uebersprungen
+    assert.equal(unstyledGreenTextSkin.img.attrs["data-warera-scrap-skip"], "1");
+    assert.equal(unstyledGreenTextSkin.tile._appended.length, 2);
+    assert.equal(grayUnknownSkin.img.attrs["data-warera-scrap-skip"], "1");
+    assert.equal(grayUnknownSkin.tile._appended.length, 2);
+    assert.equal(unknownItemWithFrame.img.attrs["data-warera-scrap-skip"], "1");
+    assert.equal(unknownItemWithFrame.tile._appended.length, 2);
     assert.equal(pillTile.img.attrs["data-warera-scrap-skip"], "1");
-    assert.equal(pillTile.tile._appended.length, 1);
-    assert.equal(dialogTile.tile._appended.length, 1);
+    assert.equal(pillTile.tile._appended.length, 2);
+    assert.equal(dialogTile.tile._appended.length, 2);
 
     // Fallback-Render ohne Marktpreis: nur einzeiliges ♻-Badge
-    const noPriceTile = makeTile({ src: "/images/itemsv2/helmet3.png", alt: "helmet3" });
+    const noPriceTile = makeWareraTile({ src: "/images/itemsv2/helmet3.png", alt: "helmet3", rarity: "rare" });
     globalThis.document.querySelectorAll = (sel) => (sel.includes("/skin-studio/") ? [noPriceTile.img] : []);
     mod._cachedCraft = floorsOnly;
     mod._cachedAt = Date.now();
     await mod.render();
-    assert.equal(noPriceTile.tile._appended[1].textContent, "♻ 13.72");
+    assert.equal(noPriceTile.tile._appended[2].textContent, "♻ 13.72");
   } finally {
     setActiveLang("de");
     if (origDoc === undefined) delete globalThis.document;

@@ -200,7 +200,7 @@ export function adaptLiveCraft(raw, baseUrl) {
     if (rarityKey) {
       floors[rarityKey] = floorEntry;
       const rarityMarket =
-        posPrice(r.ev_sell) ?? posPrice(r.median) ?? posPrice(r.market_price) ?? posPrice(r.ev_best);
+        posPrice(r.ev_sell) ?? posPrice(r.median) ?? posPrice(r.ev_best);
       if (rarityMarket != null) {
         marketPrices[rarityKey] = rarityMarket;
       }
@@ -210,7 +210,7 @@ export function adaptLiveCraft(raw, baseUrl) {
       items[rarityKey] = {
         name: r.label || r.rarity,
         craft_cost: Number(r.cost || 0),
-        market_price: Number(r.ev_best ?? r.ev_sell ?? r.median ?? 0),
+        market_price: Number(r.ev_best ?? r.ev_sell ?? 0),
         sell_price: posPrice(r.ev_sell) ?? posPrice(r.median),
         margin: Number(r.margin ?? 0),
         margin_pct: Number(r.margin_pct ?? 0),
@@ -224,14 +224,12 @@ export function adaptLiveCraft(raw, baseUrl) {
       const rawCurve = rawCurves[code] || rawCurves[c.code] || null;
       const randomCost = Number(r.cost ?? 0);
       const targetedCost = Number(r.cost_targeted ?? r.cost ?? 0);
-      const val = Number(
-        c.ev_best ?? c.ev_sell ?? c.median ?? rawCurve?.ev_best ?? rawCurve?.ev_sell ?? rawCurve?.median ?? 0
-      );
+      const val = Number(c.ev_best ?? c.ev_sell ?? c.median ?? 0);
       const sellPrice =
         posPrice(c.ev_sell) ?? posPrice(c.median) ?? posPrice(rawCurve?.ev_sell) ?? posPrice(rawCurve?.median);
       const medianPrice = posPrice(c.median) ?? posPrice(rawCurve?.median);
       const refPrice =
-        sellPrice ?? posPrice(c.market_price) ?? posPrice(c.ev_best) ?? posPrice(rawCurve?.ev_best);
+        sellPrice ?? posPrice(c.ev_best) ?? posPrice(rawCurve?.ev_best);
       if (refPrice != null) {
         marketPrices[code] = refPrice;
       }

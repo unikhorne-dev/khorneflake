@@ -64,13 +64,23 @@ const SCRAP_NON_EQUIPMENT_KEYS = new Set([
 
 const SCRAP_SKIN_SRC_RE = /(?:\/skin-studio\/|\/skinsv2\/|\/images\/skins\/|\/skins\/)/i;
 const SCRAP_RARITY_WORD_RE = /(?:^|[^a-z])(uncommon|common|rare|epic|legendary|mythic)(?:[^a-z]|$)/i;
+// Vanilla-Extract-Border-Klassen von WarEras ItemFrame (2rnlxxhs7998r.css);
+// falls Klassenhashes rotieren, greift direkt der Computed-Style-Check (backgroundImage / borderColor).
+const SCRAP_WARERA_CLASS_RARITY = {
+  _1dnmndy18i: "common",
+  _1dnmndy11p: "uncommon",
+  _1dnmndy19v: "rare",
+  _1dnmndy1dy: "epic",
+  _1dnmndy1fb: "epic", // Farbblind-Schema (pink800)
+  _1dnmndyuw: "legendary",
+  _1dnmndyld: "mythic"
+};
 const SCRAP_CLASS_COLOR_RULES = [
-  [/(?:^|\s)(?:border|bg|ring|text|shadow|outline|rarity|tier)-(?:green|emerald)(?:-|\b)/i, "uncommon"],
-  [/(?:^|\s)(?:border|bg|ring|text|shadow|outline|rarity|tier)-(?:blue|sky)(?:-|\b)/i, "rare"],
-  [/(?:^|\s)(?:border|bg|ring|text|shadow|outline|rarity|tier)-(?:purple|violet|fuchsia)(?:-|\b)/i, "epic"],
-  [/(?:^|\s)(?:border|bg|ring|text|shadow|outline|rarity|tier)-(?:amber|yellow|gold|orange)(?:-|\b)/i, "legendary"],
-  [/(?:^|\s)(?:border|bg|ring|text|shadow|outline|rarity|tier)-(?:red|rose|crimson)(?:-|\b)/i, "mythic"],
-  [/(?:^|\s)(?:border|ring|text|outline)-(?:gray|slate|zinc|neutral)-400\b/i, "common"]
+  [/(?:^|\s)(?:border|ring|shadow|outline|rarity|tier)-(?:green|emerald)(?:-|\b)/i, "uncommon"],
+  [/(?:^|\s)(?:border|ring|shadow|outline|rarity|tier)-(?:blue|sky)(?:-|\b)/i, "rare"],
+  [/(?:^|\s)(?:border|ring|shadow|outline|rarity|tier)-(?:purple|violet|fuchsia)(?:-|\b)/i, "epic"],
+  [/(?:^|\s)(?:border|ring|shadow|outline|rarity|tier)-(?:amber|yellow|gold|orange)(?:-|\b)/i, "legendary"],
+  [/(?:^|\s)(?:border|ring|shadow|outline|rarity|tier)-(?:red|rose|crimson)(?:-|\b)/i, "mythic"]
 ];
 
 function buildItemKeyCandidates(itemCode, srcHint = "") {
@@ -116,7 +126,7 @@ function normalizeRarityToken(raw) {
 
 /**
  * Ordnet eine RGB-Farbe einer Inventar-Kachel der passenden Seltenheit zu.
- * Ignoriert sehr dunkle UI-Hintergruende und weisse/hellgraue Texte.
+ * Ungesaettigte Grautoene (z. B. slate-400, weisser/grauer Text, gray925) geben immer null zurueck.
  * Exportiert fuer direkte Unit-Tests.
  */
 export function classifyTileRarityFromRgb(r, g, b) {
@@ -127,14 +137,11 @@ export function classifyTileRarityFromRgb(r, g, b) {
   const max = Math.max(nr, ng, nb);
   const min = Math.min(nr, ng, nb);
   const sat = max - min;
-  if (sat < 45) {
-    if (max < 95 || min > 210) return null;
-    return "common";
-  }
+  if (max < 45 || sat < 28 || sat / max < 0.45) return null;
   if (ng >= nr + 20 && ng >= nb + 15) return "uncommon";
   if (nb >= ng + 20 && nr >= ng + 15) return "epic";
-  if (nb >= nr + 35 && nb >= ng) return "rare";
-  if (nr >= nb + 35 && ng >= nb + 30 && (nr - ng < 85 || ng - nb > (nr - ng) * 0.5)) {
+  if (nb >= nr + 35 && nb >= ng + 25) return "rare";
+  if (nr >= nb + 25 && ng >= nb + 25 && (nr - ng < 85 || ng - nb > (nr - ng) * 0.5)) {
     return "legendary";
   }
   if (nr >= ng + 35 && nr >= nb + 35) return "mythic";
@@ -180,6 +187,19 @@ function parseTileCssColors(cssValue) {
   return colors;
 }
 
+function isRgbNear(r, g, b, tr, tg, tb, tol = 2) {
+  return Math.abs(r - tr) <= tol && Math.abs(g - tg) <= tol && Math.abs(b - tb) <= tol;
+}
+
+function hasWareraCommonFrameGradient(rawCss) {
+  if (!/linear-gradient/i.test(String(rawCss || ""))) return false;
+  const colors = parseTileCssColors(rawCss);
+  // WarEra Common ItemFrame nutzt linear-gradient(to top, gray825 #203033 0%, gray925 #0d1416 100%)
+  const hasGray825 = colors.some(([r, g, b]) => isRgbNear(r, g, b, 32, 48, 51));
+  const hasGray925 = colors.some(([r, g, b]) => isRgbNear(r, g, b, 13, 20, 22));
+  return hasGray825 && hasGray925;
+}
+
 function extractRarityFromElementMeta(el) {
   if (!el) return null;
   const directRarity = normalizeRarityToken(
@@ -195,6 +215,10 @@ function extractRarityFromElementMeta(el) {
     .join(" ");
   if (!clsRaw) return null;
 
+  for (const token of clsRaw.trim().split(/\s+/)) {
+    if (SCRAP_WARERA_CLASS_RARITY[token]) return SCRAP_WARERA_CLASS_RARITY[token];
+  }
+
   const spaced = clsRaw.replace(/([a-z])([A-Z])/g, "$1 $2");
   const wordMatch = spaced.match(SCRAP_RARITY_WORD_RE);
   if (wordMatch) return wordMatch[1].toLowerCase();
@@ -205,44 +229,36 @@ function extractRarityFromElementMeta(el) {
   return null;
 }
 
-function collectTileNodes(card, rawEl) {
-  const seen = new Set();
-  const add = (n) => {
-    if (!n || seen.has(n)) return;
-    if (n.closest?.("[data-warera-overlay-id]") || n.hasAttribute?.("data-warera-overlay-id")) return;
-    seen.add(n);
-  };
-  const walkChildren = (node) => {
-    add(node);
-    if (Array.isArray(node?.children)) {
-      for (const child of node.children) walkChildren(child);
-    }
-  };
-  add(card);
-  add(rawEl);
-  if (rawEl?.parentElement && (!card || rawEl.parentElement === card || card.contains?.(rawEl.parentElement))) {
-    add(rawEl.parentElement);
+function isInheritedCurrentColor(val, prop, cs) {
+  if (!val || !cs.color) return false;
+  const norm = (s) => String(s || "").replace(/\s+/g, "").toLowerCase();
+  if (norm(val) !== norm(cs.color)) return false;
+  if (prop === "outlineColor") {
+    const outStyle = String(cs.outlineStyle || "none").toLowerCase();
+    return outStyle === "none" || outStyle === "";
   }
-  if (typeof card?.querySelectorAll === "function") {
-    for (const child of card.querySelectorAll("*")) add(child);
-  } else {
-    walkChildren(card);
+  if (prop === "border" || prop === "borderColor") {
+    const hasSideStyle = ["borderTopStyle", "borderRightStyle", "borderBottomStyle", "borderLeftStyle"].some(
+      (side) => cs[side] && String(cs[side]).toLowerCase() !== "none"
+    );
+    return !hasSideStyle;
   }
-  return [...seen];
+  const sideStyleProp = prop.replace(/Color$/, "Style");
+  const sideStyle = String(cs[sideStyleProp] || "none").toLowerCase();
+  return sideStyle === "none" || sideStyle === "";
 }
 
-function hasTileRarityMeta(card, rawEl) {
-  return collectTileNodes(card, rawEl).some((el) => extractRarityFromElementMeta(el) !== null);
-}
-
-function collectStyleValues(el, camelProps, attrDeclRe) {
+function collectStyleValues(el, camelProps, attrDeclRe, { guardCurrentColor = false } = {}) {
   const values = [];
   if (typeof getComputedStyle === "function") {
     try {
       const cs = getComputedStyle(el);
       if (cs) {
         for (const p of camelProps) {
-          if (cs[p]) values.push(cs[p]);
+          const val = cs[p];
+          if (!val) continue;
+          if (guardCurrentColor && isInheritedCurrentColor(val, p, cs)) continue;
+          values.push(val);
         }
       }
     } catch {
@@ -266,23 +282,20 @@ function collectStyleValues(el, camelProps, attrDeclRe) {
 }
 
 /**
- * Erkennt die Seltenheitsstufe einer Inventar-Kachel anhand von Seltenheitsklassen,
- * Attributen (data-rarity/data-tier) oder Rahmen-/Hintergrundfarben.
+ * Erkennt die Seltenheitsstufe einer Inventar-Kachel ausschliesslich ueber das
+ * Rahmen-Element selbst (data-rarity/data-tier, ItemFrame-Klasse oder Hintergrund-/Rahmenfarbe).
+ * Kind-Elemente (z. B. 100%-Haltbarkeitstext oder Progress-Balken) werden nie geprueft.
  * Exportiert fuer direkte Unit-Tests.
  */
 export function detectInventoryTileRarity(card, rawEl = null) {
-  const nodes = collectTileNodes(card, rawEl);
-  if (nodes.length === 0) return null;
+  const frameEl = card || rawEl?.parentElement?.parentElement || rawEl?.parentElement || null;
+  if (!frameEl || frameEl.hasAttribute?.("data-warera-overlay-id")) return null;
 
-  let commonFallback = null;
-  for (const el of nodes) {
-    const metaRarity = extractRarityFromElementMeta(el);
-    if (!metaRarity) continue;
-    if (metaRarity !== "common") return metaRarity;
-    commonFallback = commonFallback || metaRarity;
-  }
-  if (commonFallback) return commonFallback;
+  const metaRarity = extractRarityFromElementMeta(frameEl);
+  if (metaRarity) return metaRarity;
 
+  const bgProps = ["backgroundImage", "background", "backgroundColor", "boxShadow"];
+  const bgRe = /(?:^|;)\s*(?:background(?:-image|-color)?|box-shadow)\s*:\s*([^;]+)/gi;
   const borderProps = [
     "borderColor",
     "borderTopColor",
@@ -293,40 +306,24 @@ export function detectInventoryTileRarity(card, rawEl = null) {
     "border"
   ];
   const borderRe = /(?:^|;)\s*(?:border(?:-(?:top|right|bottom|left))?(?:-color)?|outline(?:-color)?)\s*:\s*([^;]+)/gi;
-  const bgProps = ["backgroundColor", "boxShadow"];
-  const bgRe = /(?:^|;)\s*(?:background(?:-color)?|box-shadow)\s*:\s*([^;]+)/gi;
 
-  for (const [props, re] of [
-    [borderProps, borderRe],
-    [bgProps, bgRe]
-  ]) {
-    for (const el of nodes) {
-      for (const rawCss of collectStyleValues(el, props, re)) {
-        for (const [r, g, b] of parseTileCssColors(rawCss)) {
-          const rarity = classifyTileRarityFromRgb(r, g, b);
-          if (!rarity) continue;
-          if (rarity !== "common") return rarity;
-          commonFallback = commonFallback || rarity;
-        }
-      }
-    }
-  }
-  if (commonFallback) return commonFallback;
-
-  const accentProps = ["fill", "stroke", "color"];
-  const accentRe = /(?:^|;)\s*(?:color|fill|stroke)\s*:\s*([^;]+)/gi;
-  for (const el of nodes) {
-    const leafPct = (el.children?.length || 0) === 0 && /\d+%/.test(el.textContent || "");
-    if (leafPct) continue;
-    for (const rawCss of collectStyleValues(el, accentProps, accentRe)) {
-      for (const [r, g, b] of parseTileCssColors(rawCss)) {
-        const rarity = classifyTileRarityFromRgb(r, g, b);
-        if (rarity && rarity !== "common") return rarity;
-      }
+  let commonGradient = false;
+  for (const rawCss of collectStyleValues(frameEl, bgProps, bgRe)) {
+    if (hasWareraCommonFrameGradient(rawCss)) commonGradient = true;
+    for (const [r, g, b] of parseTileCssColors(rawCss)) {
+      const rarity = classifyTileRarityFromRgb(r, g, b);
+      if (rarity) return rarity;
     }
   }
 
-  return null;
+  for (const rawCss of collectStyleValues(frameEl, borderProps, borderRe, { guardCurrentColor: true })) {
+    for (const [r, g, b] of parseTileCssColors(rawCss)) {
+      const rarity = classifyTileRarityFromRgb(r, g, b);
+      if (rarity) return rarity;
+    }
+  }
+
+  return commonGradient ? "common" : null;
 }
 
 /**
@@ -366,12 +363,11 @@ export function resolveScrapFloor(itemCode, floors = {}, srcHint = "", fallbackR
 }
 
 /**
- * Ermittelt den aktuellen Markt-/Referenzpreis aus den /api/craft-Daten (rein lesend).
- * Bevorzugt den Item-spezifischen Preis und faellt fuer Saison-Skins auf die
- * Seltenheits-Referenz zurueck. Liefert null, wenn kein Marktpreis vorliegt.
+ * Ermittelt den aktuellen Marktpreis aus den /api/craft-Daten (rein lesend).
+ * Liefert null fuer Skins ohne zuordenbaren Item-Code (kein Stufen-Durchschnitt auf der Kachel).
  * Exportiert fuer direkte Unit-Tests.
  */
-export function resolveInventoryMarketPrice(itemCode, craftData, srcHint = "", floorEntry = null) {
+export function resolveInventoryMarketPrice(itemCode, craftData, srcHint = "") {
   if (!craftData || isNonEquipmentItem(itemCode, srcHint)) return null;
   const gearCode = resolveGearCode(itemCode, srcHint);
   const candidates = [];
@@ -381,6 +377,7 @@ export function resolveInventoryMarketPrice(itemCode, craftData, srcHint = "", f
   }
 
   for (const key of candidates) {
+    if (TIER_TO_RARITY.includes(key)) continue;
     const price =
       positiveCraftPrice(craftData.market_prices?.[key]) ??
       positiveCraftPrice(craftData.items?.[key]?.sell_price) ??
@@ -394,23 +391,11 @@ export function resolveInventoryMarketPrice(itemCode, craftData, srcHint = "", f
     }
   }
 
-  const rarity = normalizeItemKey(floorEntry?.rarity || "");
-  if (rarity) {
-    const rarityPrice =
-      positiveCraftPrice(craftData.market_prices?.[rarity]) ??
-      positiveCraftPrice(craftData.items?.[rarity]?.sell_price) ??
-      positiveCraftPrice(craftData.items?.[rarity]?.median_price) ??
-      positiveCraftPrice(craftData.items?.[rarity]?.market_price);
-    if (rarityPrice != null) {
-      return { price: rarityPrice, source: "rarity", key: rarity };
-    }
-  }
-
   return null;
 }
 
 /**
- * Formatiert das Inventar-Badge mit Zerlegewert und optionalem Markt-/Referenzpreis.
+ * Formatiert das Inventar-Badge mit Zerlegewert und optionalem Item-Marktpreis.
  * Exportiert fuer direkte Unit-Tests.
  */
 export function formatScrapBadge(floorEntry, marketInfo = null) {
@@ -424,8 +409,6 @@ export function formatScrapBadge(floorEntry, marketInfo = null) {
     marketInfo && typeof marketInfo === "object"
       ? positiveCraftPrice(marketInfo.price ?? marketInfo.marketPrice ?? marketInfo.market_price)
       : null;
-  const priceSource =
-    marketInfo && typeof marketInfo === "object" && marketInfo.source ? String(marketInfo.source) : "item";
 
   if (marketPrice != null) {
     const compactScrap = compactBtc(scrapBtc);
@@ -433,15 +416,12 @@ export function formatScrapBadge(floorEntry, marketInfo = null) {
     const mktTag = tr("Markt", "Mkt", "سوق");
     const compactLine1 = `♻ ${compactScrap}`;
     const compactLine2 = `${mktTag} ${compactMkt}`;
-    const refLabel =
-      priceSource === "rarity"
-        ? tr(`Markt-Ref. (${rarityLabel})`, `Market ref. (${rarityLabel})`, `مرجع السوق (${rarityLabel})`)
-        : tr("Marktpreis", "Market price", "سعر السوق");
+    const refLabel = tr("Marktpreis", "Market price", "سعر السوق");
 
     return {
       scrapBtc,
       marketPrice,
-      priceSource,
+      priceSource: "item",
       badgeText: `${tr("Schrott", "Scrap", "الخردة")} ${scrapBtc.toFixed(2)} BTC · ${refLabel} ${marketPrice.toFixed(2)} BTC`,
       compactText: `${compactLine1} · ${compactLine2}`,
       compactLine1,
@@ -655,10 +635,7 @@ export class ScrapOverlayModule {
       let floorEntry = resolveScrapFloor(code, floors, srcHint);
       if (!floorEntry && !isNonEquipmentItem(code, srcHint)) {
         const canUseFallback =
-          SCRAP_SKIN_SRC_RE.test(srcHint) ||
-          (!isImg && rawEl.hasAttribute("data-gear-code")) ||
-          hasTileRarityMeta(card, rawEl) ||
-          Boolean(parseCardRolls(cardText, false));
+          SCRAP_SKIN_SRC_RE.test(srcHint) || (!isImg && rawEl.hasAttribute("data-gear-code"));
         if (canUseFallback) {
           const fallbackRarity = detectInventoryTileRarity(card, rawEl);
           if (fallbackRarity) {
@@ -677,7 +654,7 @@ export class ScrapOverlayModule {
       const verdict = formatVerdictBadge(sellOrScrap(rolls, curve, floorEntry));
       const marketInfo = verdict
         ? null
-        : resolveInventoryMarketPrice(code, craftData, srcHint, floorEntry);
+        : resolveInventoryMarketPrice(code, craftData, srcHint);
       const badge = formatScrapBadge(floorEntry, marketInfo);
       if (!badge) continue;
       const prefix = isDemo ? "[DEMO] " : "";
