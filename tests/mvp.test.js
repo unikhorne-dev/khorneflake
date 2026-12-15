@@ -40,7 +40,9 @@ import {
 import { MeDrawerModule } from "../extension/content/modules/me-drawer.js";
 import {
   formatWorkforceGainBadges,
-  renderWorkforceCardHtml
+  computeWorkforcePanelLayout,
+  renderWorkforceCardHtml,
+  WorkforceOverlayModule
 } from "../extension/content/modules/workforce-overlay.js";
 import { formatMarketSummary, extractTileCasePrice } from "../extension/content/modules/market-overlay.js";
 import {
@@ -1718,6 +1720,148 @@ test("Kisten-Bilanz findet Zaehler auch wenn Wrapper-Div Label + Zaehler-Reihe a
     legendary: 1,
     mythic: 1
   });
+});
+
+test("Workforce-Overlay dockt auf Desktop neben dem Dialog an (rechts/links) und faellt mobil auf inline zurueck (#1)", () => {
+  // Desktop 1920x1080 mit zentriertem Dialog (Breite 560) -> rechts neben dem Dialog
+  const rightLayout = computeWorkforcePanelLayout({ left: 680, right: 1240, top: 80, bottom: 900 }, 1920, 1080);
+  assert.equal(rightLayout.mode, "side");
+  assert.equal(rightLayout.side, "right");
+  assert.equal(rightLayout.left, 1252);
+  assert.equal(rightLayout.width, 360);
+
+  // Wenig Platz rechts, genug Platz links -> links neben dem Dialog
+  const leftLayout = computeWorkforcePanelLayout({ left: 500, right: 1100, top: 60, bottom: 800 }, 1200, 900);
+  assert.equal(leftLayout.mode, "side");
+  assert.equal(leftLayout.side, "left");
+  assert.ok(leftLayout.width >= 280);
+  assert.ok(leftLayout.left >= 12);
+
+  // Schmaler Viewport (Mobile/Tablet) -> Fallback inline im Dialog
+  const mobileLayout = computeWorkforcePanelLayout({ left: 20, right: 390, top: 40, bottom: 700 }, 412, 892);
+  assert.equal(mobileLayout.mode, "inline");
+
+  // Side-Modus nutzt groessere Listen-Hoehe
+  const sideHtml = renderWorkforceCardHtml(
+    { status: "ok", moves: [{ name: "A", from_name: "X", to_name: "Y", value_day: 1.5 }] },
+    { sideMode: true }
+  );
+  assert.ok(sideHtml.includes("calc(72vh - 96px)"));
+  assert.ok(sideHtml.includes('data-kf-wf-list="1"'));
+
+  // Runde 1 & 2 Nacharbeit:
+  // (a) Dialog-Entfernung (auch wenn ein Portal-Wrapper um den Dialog aus body entfernt wird)
+  //     raeumt das Seitenpanel ueber _watchDialogRemoval sofort auf
+  const origMO = globalThis.MutationObserver;
+  const origWin = globalThis.window;
+  const origDoc = globalThis.document;
+  const observers = [];
+  let moDisconnected = false;
+  globalThis.MutationObserver = class {
+    constructor(cb) {
+      this._cb = cb;
+      this._target = null;
+      this._opts = null;
+      observers.push(this);
+    }
+    observe(target, opts) {
+      this._target = target;
+      this._opts = opts;
+    }
+    disconnect() {
+      moDisconnected = true;
+      this._target = null;
+    }
+  };
+  globalThis.window = {
+    innerWidth: 1920,
+    innerHeight: 1080,
+    addEventListener() {},
+    removeEventListener() {}
+  };
+  const docEl = { appendChild(el) { el.parentElement = docEl; } };
+  const body = {
+    children: [],
+    removeChild(child) {
+      child.isConnected = false;
+      for (const grandChild of child.children || []) grandChild.isConnected = false;
+      for (const obs of observers) {
+        if (obs._target === body || obs._target === docEl) obs._cb();
+      }
+    }
+  };
+  globalThis.document = { documentElement: docEl, body };
+
+  try {
+    const mod = new WorkforceOverlayModule();
+    let hostRemoved = false;
+    const listeners = {};
+    const fakeHost = {
+      style: { cssText: "" },
+      parentElement: null,
+      remove() { hostRemoved = true; this.parentElement = null; },
+      addEventListener(type, fn) { listeners[type] = fn; }
+    };
+    const fakeList = { style: { maxHeight: "220px" } };
+    const fakeCard = {
+      style: { cssText: "" },
+      querySelector: (sel) => (sel === "[data-kf-wf-list]" ? fakeList : null)
+    };
+    const portalWrapper = { isConnected: true, parentNode: body, children: [] };
+    const fakeDialog = {
+      isConnected: true,
+      parentNode: portalWrapper,
+      getBoundingClientRect: () =>
+        globalThis.window.innerWidth < 600
+          ? { left: 16, right: 396, top: 40, bottom: 700 }
+          : { left: 680, right: 1240, top: 80, bottom: 900 },
+      contains: () => false,
+      querySelectorAll: () => [],
+      appendChild(el) { el.parentElement = fakeDialog; }
+    };
+    portalWrapper.children.push(fakeDialog);
+    body.children.push(portalWrapper);
+
+    mod.host = fakeHost;
+    mod.card = fakeCard;
+    mod.lastDialog = fakeDialog;
+    mod._bindOutsideClickGuard(fakeHost);
+    mod._applyLayout(fakeDialog);
+    mod._watchDialogRemoval(fakeDialog);
+
+    // Observer muss auf document.body (nicht auf portalWrapper) lauschen
+    assert.equal(observers.length, 1);
+    assert.equal(observers[0]._target, body);
+    assert.deepEqual(observers[0]._opts, { childList: true, subtree: true });
+
+    // (b) Outside-Click-Guard stoppt Propagation fuer pointerdown/mousedown/click
+    for (const evName of ["pointerdown", "mousedown", "mouseup", "click", "touchstart"]) {
+      let stopped = false;
+      assert.equal(typeof listeners[evName], "function", `Listener fuer ${evName} fehlt`);
+      listeners[evName]({ stopPropagation() { stopped = true; } });
+      assert.equal(stopped, true, `stopPropagation fuer ${evName} nicht aufgerufen`);
+    }
+
+    // (c) Dynamische Listenhöhe beim Wechsel Desktop <-> Mobile per Resize
+    assert.equal(mod.isSideMode, true);
+    assert.equal(fakeList.style.maxHeight, "calc(72vh - 96px)");
+    globalThis.window.innerWidth = 412;
+    mod._onResize();
+    assert.equal(mod.isSideMode, false);
+    assert.equal(fakeList.style.maxHeight, "220px");
+
+    // (d) Portal-Wrapper wird aus body entfernt -> Observer auf body feuert und raeumt auf
+    body.removeChild(portalWrapper);
+    assert.equal(fakeDialog.isConnected, false);
+    assert.equal(hostRemoved, true);
+    assert.equal(moDisconnected, true);
+    assert.equal(mod.host, null);
+    assert.equal(mod.lastDialog, null);
+  } finally {
+    globalThis.MutationObserver = origMO;
+    globalThis.window = origWin;
+    globalThis.document = origDoc;
+  }
 });
 
 test("#321 Verkaufen oder Zerlegen: Wuerfe der Inventarkarte, Urteil wie /market, kein Urteil bei Abnutzung", () => {
