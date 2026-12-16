@@ -2136,13 +2136,15 @@ test("Workforce-Overlay dockt auf Desktop neben dem Dialog an (rechts/links) und
     assert.equal(observers[0]._target, body);
     assert.deepEqual(observers[0]._opts, { childList: true, subtree: true });
 
-    // (b) Outside-Click-Guard stoppt Propagation fuer pointerdown/mousedown/click
-    for (const evName of ["pointerdown", "mousedown", "mouseup", "click", "touchstart"]) {
+    // (b) Outside-Click-Guard stoppt Propagation fuer pointerdown/mousedown/click/touchstart
+    for (const evName of ["pointerdown", "mousedown", "click", "touchstart"]) {
       let stopped = false;
       assert.equal(typeof listeners[evName], "function", `Listener fuer ${evName} fehlt`);
       listeners[evName]({ stopPropagation() { stopped = true; } });
       assert.equal(stopped, true, `stopPropagation fuer ${evName} nicht aufgerufen`);
     }
+    // mouseup laeuft durch bis zum document, sonst haengt eine Drag-Bibliothek beim Loslassen ueber der Karte (#6)
+    assert.equal(listeners.mouseup, undefined, "Guard darf mouseup nicht anhalten");
 
     // (c) Dynamische Listenhöhe beim Wechsel Desktop <-> Mobile per Resize
     assert.equal(mod.isSideMode, true);
