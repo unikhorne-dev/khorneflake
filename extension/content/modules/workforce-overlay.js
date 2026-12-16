@@ -189,7 +189,9 @@ export class WorkforceOverlayModule {
   _bindOutsideClickGuard(host) {
     if (!host || typeof host.addEventListener !== "function") return;
     const stop = (ev) => ev.stopPropagation();
-    for (const type of ["pointerdown", "mousedown", "mouseup", "click", "touchstart"]) {
+    // mouseup bleibt offen: Der Outside-Click-Schutz braucht es nicht, und eine Drag-Bibliothek
+    // am document muss das Loslassen ueber der Karte sehen, sonst haengt das Ziehen (#6).
+    for (const type of ["pointerdown", "mousedown", "click", "touchstart"]) {
       host.addEventListener(type, stop);
     }
   }
