@@ -1008,6 +1008,65 @@ test("CraftOverlayModule zeigt im Craft-Dialog ein Badge je Item, auch bei Skins
   }
 });
 
+test("Craft-Dialog erkennt die Stufe an der Ueberschrift ueber der Liste, nicht am ersten Reiter (alle Kacheln mit Skin)", () => {
+  // Aufbau wie WarEra: Reiter-Raster mit allen sechs Stufennamen, darunter ein Block mit
+  // Ueberschrift ("Epic") und der Item-Liste. Alle sechs Kacheln tragen einen Skin.
+  const all = [];
+  const node = (tag, { text = "", attrs = {} } = {}) => {
+    const n = {
+      tagName: tag.toUpperCase(),
+      textContent: text,
+      attrs,
+      children: [],
+      parentElement: null,
+      getAttribute(k) {
+        return this.attrs[k] ?? null;
+      },
+      appendChild(c) {
+        c.parentElement = this;
+        this.children.push(c);
+        return c;
+      },
+      contains(o) {
+        return o === this || this.children.some((c) => c.contains(o));
+      },
+      closest() {
+        return null;
+      }
+    };
+    all.push(n);
+    return n;
+  };
+  const dialog = node("div");
+  const tabsGrid = dialog.appendChild(node("div"));
+  for (const r of ["Mythic", "Legendary", "Epic", "Rare", "Uncommon", "Common"]) {
+    const tab = tabsGrid.appendChild(node("div"));
+    const stack = tab.appendChild(node("div"));
+    stack.appendChild(node("span", { text: r }));
+  }
+  const block = dialog.appendChild(node("div"));
+  block.appendChild(node("span", { text: "Epic" }));
+  const list = block.appendChild(node("div"));
+  const imgs = [];
+  for (const key of ["rudolphSniper", "rudolphHelmet", "rudolphChest", "rudolphBoots", "rudolphGloves", "rudolphPants"]) {
+    const frame = list.appendChild(node("div"));
+    const box = frame.appendChild(node("div"));
+    imgs.push(box.appendChild(node("img", { attrs: { alt: key, src: `/images/skinsv2/${key}.webp?v=5` } })));
+  }
+  dialog.textContent = "Craft Mythic Legendary Epic Rare Uncommon Common Epic";
+  dialog.querySelector = (sel) => (sel.includes("/skinsv2/") ? imgs[0] : null);
+  dialog.querySelectorAll = (sel) => {
+    if (sel.includes("/skinsv2/")) return imgs;
+    if (sel.includes("/images/itemsv2/")) return [];
+    if (sel.startsWith("h1")) return all.filter((n) => n !== dialog && n.tagName !== "IMG");
+    return [];
+  };
+
+  const mod = new CraftOverlayModule();
+  assert.equal(mod._detectDialogRarity(dialog), "epic");
+  assert.deepEqual([...mod._dialogItemCodes(dialog).values()], ["sniper", "helmet4", "chest4", "boots4", "gloves4", "pants4"]);
+});
+
 test("computeSideBattleProjection zaehlt Vertrag nur bei eigener MU in BTC/Hit, sonst moeglich", () => {
   const fightCost = {
     dph: 1000,

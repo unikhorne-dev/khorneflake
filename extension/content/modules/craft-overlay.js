@@ -196,13 +196,30 @@ export class CraftOverlayModule {
       const weaponRarity = Object.keys(WEAPON_BY_RARITY).find((r) => WEAPON_BY_RARITY[r] === code);
       if (weaponRarity) return weaponRarity;
     }
-    // 2) Fallback: Alleinstehende Ueberschrift (z.B. "Legendary") ueber den Item-Kacheln
+    // 2) Fallback: Alleinstehende Ueberschrift (z.B. "Legendary") ueber den Item-Kacheln.
+    //    Die Reiter oben tragen dieselben Namen fuer alle Stufen. Es zaehlt deshalb der Text,
+    //    der den Kacheln im DOM am naechsten sitzt (WarEra: Ueberschrift und Liste im selben Block).
+    const anchor = typeof dialog.querySelector === "function" ? dialog.querySelector(DIALOG_ITEM_IMG_SELECTOR) : null;
+    let best = null;
+    let bestDistance = Infinity;
     const headings = dialog.querySelectorAll("h1, h2, h3, h4, p, div, span");
     for (const el of headings) {
       if (el.children.length > 0) continue;
       const t = (el.textContent || "").trim().toLowerCase();
-      if (RARITIES.includes(t) && !el.closest("button")) return t;
+      if (!RARITIES.includes(t) || el.closest("button")) continue;
+      if (!anchor) return t;
+      let distance = 0;
+      let node = el;
+      while (node && node !== dialog && !node.contains?.(anchor)) {
+        node = node.parentElement;
+        distance += 1;
+      }
+      if (distance < bestDistance) {
+        best = t;
+        bestDistance = distance;
+      }
     }
+    if (best) return best;
     const textLower = (dialog.textContent || "").toLowerCase();
     return RARITIES.find((r) => textLower.includes(r)) || null;
   }
