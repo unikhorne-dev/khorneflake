@@ -6,7 +6,7 @@
 
 import { callBackground } from "../bridge.js";
 import { pruneDisconnected } from "../styles.js";
-import { DOM_SELECTORS, normalizeItemKey } from "../../shared/selectors.js";
+import { DOM_SELECTORS, SKIN_IMG_SELECTOR, isSkinSrc, normalizeItemKey } from "../../shared/selectors.js";
 import { tr } from "../../shared/i18n.js";
 
 const SCRAP_BADGE_BASE =
@@ -62,7 +62,6 @@ const SCRAP_NON_EQUIPMENT_KEYS = new Set([
   "gems"
 ]);
 
-const SCRAP_SKIN_SRC_RE = /(?:\/skin-studio\/|\/skinsv2\/|\/images\/skins\/|\/skins\/)/i;
 const SCRAP_RARITY_WORD_RE = /(?:^|[^a-z])(uncommon|common|rare|epic|legendary|mythic)(?:[^a-z]|$)/i;
 // Vanilla-Extract-Border-Klassen von WarEras ItemFrame (2rnlxxhs7998r.css);
 // falls Klassenhashes rotieren, greift direkt der Computed-Style-Check (backgroundImage / borderColor).
@@ -611,7 +610,7 @@ export class ScrapOverlayModule {
     const floors = craftData?.floors || {};
     const isDemo = craftData?.source === "demo";
     const imgs = document.querySelectorAll(
-      'img[src*="/images/itemsv2/"][alt], img[src*="/images/items/"][alt], img[src*="/images/skins/"], img[src*="/skin-studio/"], img[src*="/skinsv2/"], [data-gear-code]'
+      `img[src*="/images/itemsv2/"][alt], img[src*="/images/items/"][alt], ${SKIN_IMG_SELECTOR}, [data-gear-code]`
     );
 
     for (let i = 0; i < imgs.length; i += 1) {
@@ -635,7 +634,7 @@ export class ScrapOverlayModule {
       let floorEntry = resolveScrapFloor(code, floors, srcHint);
       if (!floorEntry && !isNonEquipmentItem(code, srcHint)) {
         const canUseFallback =
-          SCRAP_SKIN_SRC_RE.test(srcHint) || (!isImg && rawEl.hasAttribute("data-gear-code"));
+          isSkinSrc(srcHint) || (!isImg && rawEl.hasAttribute("data-gear-code"));
         if (canUseFallback) {
           const fallbackRarity = detectInventoryTileRarity(card, rawEl);
           if (fallbackRarity) {

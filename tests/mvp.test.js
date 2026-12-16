@@ -17,7 +17,9 @@ import {
   matchRoute,
   extractPlayerKeyFromElement,
   detectCurrentPlayerFromDom,
-  normalizeItemKey
+  normalizeItemKey,
+  isSkinSrc,
+  skinSlotFromKey
 } from "../extension/shared/selectors.js";
 import { TtlCache } from "../extension/shared/cache.js";
 import {
@@ -35,6 +37,8 @@ import {
 import {
   formatCraftSummary,
   resolveCraftSelection,
+  expectedCraftCodes,
+  resolveCraftDialogCodes,
   CraftOverlayModule
 } from "../extension/content/modules/craft-overlay.js";
 import { MeDrawerModule } from "../extension/content/modules/me-drawer.js";
@@ -766,6 +770,241 @@ test("CraftOverlayModule arbeitet mit geschlossenem Shadow Root (shadowRoot === 
     assert.equal(mod.dialogSummaryHost.shadowRoot, null);
   } finally {
     globalThis.document = origDoc;
+  }
+});
+
+test("Skin-Erkennung: Pfade und Slot aus dem Skin-Schluessel (#7)", () => {
+  // Pfade wie in WarEras Bundle (Modul 18828): /images/skinsv2/<key>.webp und /skin-studio/skinsv2/<key>.png
+  assert.equal(isSkinSrc("https://app.warera.io/images/skinsv2/rudolphHelmet.webp?v=5"), true);
+  assert.equal(isSkinSrc("https://cdn.warera.io/skin-studio/skinsv2/rudolphTank.png?v=3"), true);
+  assert.equal(isSkinSrc("https://app.warera.io/images/itemsv2/helmet5.webp?v=4"), false);
+  assert.equal(skinSlotFromKey("rudolphHelmet"), "helmet");
+  assert.equal(skinSlotFromKey("rudolphChest"), "chest");
+  assert.equal(skinSlotFromKey("rudolphPants"), "pants");
+  assert.equal(skinSlotFromKey("rudolphGloves"), "gloves");
+  assert.equal(skinSlotFromKey("rudolphBoots"), "boots");
+  assert.equal(skinSlotFromKey("rudolphTank"), "tank");
+  assert.equal(skinSlotFromKey("rudolphJet"), "jet");
+  assert.equal(skinSlotFromKey("pumpkinHead"), null);
+  assert.equal(skinSlotFromKey("rudolphHeavyAmmo"), null);
+});
+
+test("resolveCraftDialogCodes ordnet Skins im Craft-Dialog ihren Item-Codes zu (#7)", () => {
+  assert.deepEqual(expectedCraftCodes("legendary"), ["tank", "helmet5", "chest5", "pants5", "gloves5", "boots5"]);
+  assert.deepEqual(expectedCraftCodes("mythic"), ["jet", "helmet6", "chest6", "pants6", "gloves6", "boots6"]);
+  assert.deepEqual(expectedCraftCodes(null), []);
+
+  const sv = (key) => `/images/skinsv2/${key}.webp?v=5`;
+  const iv = (code) => `/images/itemsv2/${code}.webp?v=4`;
+
+  // Matthias' Fall: Waffe, Helm und Brust mit Rentier-Skin, der Rest ohne Skin
+  assert.deepEqual(
+    resolveCraftDialogCodes(
+      [
+        { alt: "rudolphJet", src: sv("rudolphJet") },
+        { alt: "rudolphHelmet", src: sv("rudolphHelmet") },
+        { alt: "rudolphChest", src: sv("rudolphChest") },
+        { alt: "boots6", src: iv("boots6") },
+        { alt: "gloves6", src: iv("gloves6") },
+        { alt: "pants6", src: iv("pants6") }
+      ],
+      "mythic"
+    ),
+    ["jet", "helmet6", "chest6", "boots6", "gloves6", "pants6"]
+  );
+
+  // Skin ohne Slot im Schluessel: bekommt den einzigen fehlenden Code der Stufe
+  assert.deepEqual(
+    resolveCraftDialogCodes(
+      [
+        { alt: "tank", src: iv("tank") },
+        { alt: "pumpkinHead", src: "/skin-studio/skinsv2/pumpkinHead.png?v=2" },
+        { alt: "chest5", src: iv("chest5") },
+        { alt: "boots5", src: iv("boots5") },
+        { alt: "gloves5", src: iv("gloves5") },
+        { alt: "pants5", src: iv("pants5") }
+      ],
+      "legendary"
+    ),
+    ["tank", "helmet5", "chest5", "boots5", "gloves5", "pants5"]
+  );
+
+  // Zwei Skins ohne Slot: keine Zuordnung geraten
+  assert.deepEqual(
+    resolveCraftDialogCodes(
+      [
+        { alt: "tank", src: iv("tank") },
+        { alt: "pumpkinHead", src: sv("pumpkinHead") },
+        { alt: "mysteryCoat", src: sv("mysteryCoat") },
+        { alt: "boots5", src: iv("boots5") }
+      ],
+      "legendary"
+    ),
+    ["tank", null, null, "boots5"]
+  );
+
+  // Ohne bekannte Stufe bleibt ein Ruestungs-Skin offen
+  assert.deepEqual(resolveCraftDialogCodes([{ alt: "rudolphHelmet", src: sv("rudolphHelmet") }], null), [null]);
+});
+
+test("CraftOverlayModule zeigt im Craft-Dialog ein Badge je Item, auch bei Skins und fuer das ? (#7)", async () => {
+  const origDoc = globalThis.document;
+  const origLoc = globalThis.location;
+  const origChrome = globalThis.chrome;
+
+  const makeNode = (tag, { attrs = {}, text = "" } = {}) => {
+    const node = {
+      tagName: tag.toUpperCase(),
+      dataset: {},
+      attrs: { ...attrs },
+      style: {},
+      className: "",
+      textContent: text,
+      children: [],
+      parentElement: null,
+      isConnected: true,
+      getAttribute(k) {
+        return this.attrs[k] ?? null;
+      },
+      setAttribute(k, v) {
+        this.attrs[k] = String(v);
+      },
+      appendChild(c) {
+        c.parentElement = this;
+        this.children.push(c);
+        return c;
+      },
+      querySelector(sel) {
+        return sel === "img" ? this.children.find((c) => c.tagName === "IMG") || null : null;
+      },
+      attachShadow() {
+        const sr = {
+          adoptedStyleSheets: [],
+          children: [],
+          appendChild(c) {
+            this.children.push(c);
+            return c;
+          }
+        };
+        node._shadow = sr;
+        return sr;
+      }
+    };
+    return node;
+  };
+
+  // Aufbau wie WarEras Craft-Dialog: Item (ItemFrame) > Box > img, daneben RandomItemOption mit "?"
+  const sv = (key) => `https://app.warera.io/images/skinsv2/${key}.webp?v=5`;
+  const iv = (code) => `https://app.warera.io/images/itemsv2/${code}.webp?v=4`;
+  const icons = [
+    ["rudolphTank", sv("rudolphTank")],
+    ["rudolphHelmet", sv("rudolphHelmet")],
+    ["rudolphChest", sv("rudolphChest")],
+    ["boots5", iv("boots5")],
+    ["gloves5", iv("gloves5")],
+    ["pants5", iv("pants5")]
+  ];
+  const frames = [];
+  const imgs = [];
+  for (const [alt, src] of icons) {
+    const frame = makeNode("div");
+    const box = makeNode("div");
+    const img = makeNode("img", { attrs: { alt, src } });
+    box.appendChild(img);
+    frame.appendChild(box);
+    frames.push(frame);
+    imgs.push(img);
+  }
+  const randomTile = makeNode("div");
+  const indicator = makeNode("div");
+  const qMark = makeNode("p", { text: "?" });
+  randomTile.appendChild(indicator);
+  randomTile.appendChild(qMark);
+  randomTile.textContent = "?";
+  const allNodes = [...frames, ...frames.map((f) => f.children[0]), randomTile, indicator, qMark];
+
+  const dialog = {
+    textContent: "Herstellen Legendary Mythic ?",
+    listeners: [],
+    addEventListener(type, fn) {
+      this.listeners.push(fn);
+    },
+    contains: () => true,
+    appendChild() {},
+    querySelector(sel) {
+      return sel.includes("/skinsv2/") ? imgs[0] : null;
+    },
+    querySelectorAll(sel) {
+      if (sel.includes("/skinsv2/")) return imgs;
+      if (sel.includes("/images/itemsv2/")) return imgs.filter((i) => i.attrs.src.includes("/itemsv2/"));
+      if (sel === "div, span, p") return allNodes;
+      return [];
+    }
+  };
+
+  const item = (name, pct, rndPct) => ({
+    name,
+    craft_cost: 100,
+    market_price: 100 + pct,
+    margin: pct,
+    margin_pct: pct,
+    random_margin: rndPct,
+    random_margin_pct: rndPct,
+    random_cost: 90
+  });
+  const craft = {
+    source: "live",
+    floors: { legendary: { floor_btc: 80 } },
+    items: {
+      legendary: { name: "Legendary", craft_cost: 100, market_price: 96, margin: -4, margin_pct: -4 },
+      tank: item("Tank", 12, 3),
+      helmet5: item("Helmet", -8, -15),
+      chest5: item("Chest", 5, -2),
+      boots5: item("Boots", 1, -6),
+      gloves5: item("Gloves", -3, -9),
+      pants5: item("Pants", 7, 0)
+    }
+  };
+
+  globalThis.document = {
+    createElement: (tag) => makeNode(tag),
+    querySelector: (sel) => (sel === 'div[role="dialog"]' ? dialog : null),
+    querySelectorAll: () => []
+  };
+  globalThis.location = { pathname: "/user/aaaaaaaaaaaaaaaaaaaaaaaa/inventory" };
+  globalThis.chrome = { runtime: { sendMessage: async () => ({ ok: true, data: craft }) } };
+
+  const badgeTexts = (card) => {
+    const host = card.children.find((c) => c.dataset?.wareraOverlayId?.startsWith("craft-dlg-"));
+    if (!host) return null;
+    const wrap = host._shadow.children.find((c) => c.tagName === "DIV");
+    return wrap.children.map((c) => c.textContent);
+  };
+
+  try {
+    const mod = new CraftOverlayModule();
+    await mod.render();
+
+    // Jede der sechs Item-Kacheln hat ihr Badge, auch die drei mit Rentier-Skin
+    assert.deepEqual(badgeTexts(frames[0]), ["R +3%", "G +12%"]); // rudolphTank -> tank
+    assert.deepEqual(badgeTexts(frames[1]), ["R -15%", "G -8%"]); // rudolphHelmet -> helmet5
+    assert.deepEqual(badgeTexts(frames[2]), ["R -2%", "G +5%"]); // rudolphChest -> chest5
+    assert.deepEqual(badgeTexts(frames[3]), ["R -6%", "G +1%"]);
+    assert.deepEqual(badgeTexts(frames[4]), ["R -9%", "G -3%"]);
+    assert.deepEqual(badgeTexts(frames[5]), ["R +0%", "G +7%"]);
+    // Das "?" zeigt die Marge des Random-Crafts der Stufe
+    assert.deepEqual(badgeTexts(randomTile), ["-4%"]);
+    assert.equal(randomTile.attrs["data-warera-craft-enhanced"], "1");
+
+    // Klick auf einen Skin waehlt das gezielte Item
+    dialog.listeners[0]({ target: imgs[1] });
+    assert.equal(mod.selectedCode, "helmet5");
+  } finally {
+    globalThis.document = origDoc;
+    if (origLoc === undefined) delete globalThis.location;
+    else globalThis.location = origLoc;
+    if (origChrome === undefined) delete globalThis.chrome;
+    else globalThis.chrome = origChrome;
   }
 });
 
@@ -2067,8 +2306,10 @@ test("#2 Inventar-Marktpreise aus /api/craft, Fallback ohne Marktpreis und Saiso
   assert.equal(craft.market_prices.helmet3, 16.4);
   assert.equal(craft.market_prices.chest3, 14.8);
   assert.equal(craft.market_prices.rifle, 14.5);
-  assert.equal(craft.market_prices.rare, 15.1); // auch ohne r.cost befuellt
-  assert.equal(craft.market_prices.epic, 52.4);
+  // Stufen-Schluessel bekommen keinen Marktpreis: die Kachel zeigt nur Item-Preise
+  assert.equal(craft.market_prices.rare, undefined);
+  assert.equal(craft.market_prices.epic, undefined);
+  assert.equal(craft.items.epic.sell_price, undefined);
   assert.equal(craft.curves.sniper.median, 47.9);
 
   // 2) resolveInventoryMarketPrice + formatScrapBadge (nur Item-spezifischer Marktpreis, sonst nur Zerlegewert)

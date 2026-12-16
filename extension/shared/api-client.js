@@ -199,11 +199,6 @@ export function adaptLiveCraft(raw, baseUrl) {
     };
     if (rarityKey) {
       floors[rarityKey] = floorEntry;
-      const rarityMarket =
-        posPrice(r.ev_sell) ?? posPrice(r.median) ?? posPrice(r.ev_best);
-      if (rarityMarket != null) {
-        marketPrices[rarityKey] = rarityMarket;
-      }
     }
 
     if (rarityKey && r.cost != null) {
@@ -211,7 +206,6 @@ export function adaptLiveCraft(raw, baseUrl) {
         name: r.label || r.rarity,
         craft_cost: Number(r.cost || 0),
         market_price: Number(r.ev_best ?? r.ev_sell ?? 0),
-        sell_price: posPrice(r.ev_sell) ?? posPrice(r.median),
         margin: Number(r.margin ?? 0),
         margin_pct: Number(r.margin_pct ?? 0),
         trend_7d_pct: null

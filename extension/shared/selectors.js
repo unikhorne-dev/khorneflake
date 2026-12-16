@@ -196,6 +196,35 @@ export function findFirstAnchor(root, selectors) {
   return null;
 }
 
+// Saison-Skins: WarEra baut Skin-Bilder als /images/skinsv2/<key>.webp oder
+// /skin-studio/skinsv2/<key>.png, das alt-Attribut ist der Skin-Schluessel (z. B. "rudolphHelmet").
+export const SKIN_SRC_RE = /(?:\/skin-studio\/|\/skinsv2\/|\/images\/skins\/|\/skins\/)/i;
+export const SKIN_IMG_SELECTOR = 'img[src*="/skinsv2/"], img[src*="/skin-studio/"], img[src*="/images/skins/"]';
+
+// Skin-Slots wie in WarEras Item-Definitionen (skinSlot): Waffen-Codes und Ruestungsteile.
+const SKIN_SLOTS = ["helmet", "chest", "pants", "gloves", "boots", "knife", "gun", "rifle", "sniper", "tank", "jet"];
+
+/**
+ * True, wenn die Bildquelle ein Saison-Skin ist.
+ * @param {string} src
+ */
+export function isSkinSrc(src) {
+  return SKIN_SRC_RE.test(String(src || ""));
+}
+
+/**
+ * Slot eines Skins aus seinem Schluessel ("rudolphHelmet" -> "helmet", "rudolphTank" -> "tank").
+ * Schluessel ohne Slot am Ende ("pumpkinHead") liefern null.
+ * @param {string} key
+ * @returns {string|null}
+ */
+export function skinSlotFromKey(key) {
+  const k = String(key || "")
+    .toLowerCase()
+    .replace(/[^a-z]/g, "");
+  return SKIN_SLOTS.find((slot) => k.endsWith(slot)) || null;
+}
+
 /**
  * Normalisiert einen Item-Namen oder itemsv2-Code (z.B. "Heavy Ammo" -> "heavy_ammo", "case2" -> "case2").
  * @param {string} text

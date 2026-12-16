@@ -8,10 +8,63 @@
 
 import { callBackground } from "../bridge.js";
 import { createShadowHost, escapeHtml, pruneDisconnected } from "../styles.js";
-import { DOM_SELECTORS, normalizeItemKey } from "../../shared/selectors.js";
+import {
+  DOM_SELECTORS,
+  SKIN_IMG_SELECTOR,
+  isSkinSrc,
+  normalizeItemKey,
+  skinSlotFromKey
+} from "../../shared/selectors.js";
 import { tr } from "../../shared/i18n.js";
 
 const RARITIES = ["mythic", "legendary", "epic", "rare", "uncommon", "common"];
+const TIER_TO_RARITY = ["common", "uncommon", "rare", "epic", "legendary", "mythic"];
+const WEAPON_BY_RARITY = {
+  common: "knife",
+  uncommon: "gun",
+  rare: "rifle",
+  epic: "sniper",
+  legendary: "tank",
+  mythic: "jet"
+};
+const ARMOR_SLOTS = ["helmet", "chest", "pants", "gloves", "boots"];
+// Item-Icons im Craft-Dialog: Standardbilder (alt = Item-Code) und Saison-Skins (alt = Skin-Schluessel).
+const DIALOG_ITEM_IMG_SELECTOR = `img[src*="/images/itemsv2/"][alt], ${SKIN_IMG_SELECTOR}`;
+
+/**
+ * Item-Codes, die WarEras Craft-Dialog fuer eine Seltenheit zeigt: die Waffe der Stufe
+ * und die fuenf Ruestungsteile ("legendary" -> tank, helmet5, chest5, pants5, gloves5, boots5).
+ * Exportiert fuer direkte Unit-Tests.
+ */
+export function expectedCraftCodes(rarity) {
+  const tier = TIER_TO_RARITY.indexOf(normalizeItemKey(rarity)) + 1;
+  if (!tier) return [];
+  return [WEAPON_BY_RARITY[TIER_TO_RARITY[tier - 1]], ...ARMOR_SLOTS.map((slot) => `${slot}${tier}`)];
+}
+
+/**
+ * Ordnet die Icons des Craft-Dialogs ihren Item-Codes zu, auch wenn das Spiel einen Saison-Skin zeigt.
+ * icons: [{ alt, src }] in Dialog-Reihenfolge. Ein Skin bekommt seinen Code ueber den Slot am Ende
+ * des Schluessels ("rudolphHelmet" -> helmet<Stufe>). Bleibt genau ein Skin ohne Slot ("pumpkinHead")
+ * und fehlt genau ein Code der Stufe, gehoert er zu diesem Code. Sonst bleibt er null.
+ * Exportiert fuer direkte Unit-Tests.
+ */
+export function resolveCraftDialogCodes(icons, rarity) {
+  const expected = expectedCraftCodes(rarity);
+  const tier = TIER_TO_RARITY.indexOf(normalizeItemKey(rarity)) + 1;
+  const codes = (icons || []).map(({ alt, src }) => {
+    if (!isSkinSrc(src)) return normalizeItemKey(alt) || null;
+    const slot = skinSlotFromKey(alt);
+    if (!slot || !tier) return null;
+    return ARMOR_SLOTS.includes(slot) ? `${slot}${tier}` : slot;
+  });
+  const open = codes.map((c, i) => (c ? -1 : i)).filter((i) => i >= 0);
+  const missing = expected.filter((code) => !codes.includes(code));
+  if (open.length === 1 && missing.length === 1 && isSkinSrc(icons[open[0]].src)) {
+    codes[open[0]] = missing[0];
+  }
+  return codes;
+}
 
 /**
  * Formatiert eine Craft-Item-Analyse fuer die Badge-Anzeige (inkl. Random vs. Gezielt).
@@ -127,19 +180,21 @@ export class CraftOverlayModule {
       return false;
     }
     const hasCraftKeyword = textLower.includes("herstellen") || textLower.includes("craft");
-    const hasItems = Boolean(dialog.querySelector('img[src*="/images/itemsv2/"]'));
+    const hasItems = Boolean(dialog.querySelector(DIALOG_ITEM_IMG_SELECTOR));
     return hasCraftKeyword && hasItems;
   }
 
   _detectDialogRarity(dialog) {
     if (!dialog) return null;
     // 1) Zuverlaessigste Quelle: Tier-Ziffer der angezeigten Ruestungs-Icons (z.B. chest5/boots5 -> legendary)
-    const TIER_TO_RARITY = ["common", "uncommon", "rare", "epic", "legendary", "mythic"];
+    //    oder die Waffe der Stufe (tank -> legendary). Skins tragen keine Stufe und zaehlen hier nicht.
     const imgs = dialog.querySelectorAll('img[src*="/images/itemsv2/"][alt]');
     for (const img of imgs) {
       const code = normalizeItemKey(img.getAttribute("alt") || "");
       const m = code.match(/^(?:helmet|chest|pants|gloves|boots)([1-6])$/);
       if (m) return TIER_TO_RARITY[Number(m[1]) - 1];
+      const weaponRarity = Object.keys(WEAPON_BY_RARITY).find((r) => WEAPON_BY_RARITY[r] === code);
+      if (weaponRarity) return weaponRarity;
     }
     // 2) Fallback: Alleinstehende Ueberschrift (z.B. "Legendary") ueber den Item-Kacheln
     const headings = dialog.querySelectorAll("h1, h2, h3, h4, p, div, span");
@@ -160,15 +215,15 @@ export class CraftOverlayModule {
       const target = ev.target;
       if (!target || target.closest?.("[data-warera-overlay-id]")) return;
 
-      // 1) Klick auf eine Item-Kachel mit itemsv2-Bild -> gezieltes Craften dieses Items
+      // 1) Klick auf eine Item-Kachel (Standardbild oder Saison-Skin) -> gezieltes Craften dieses Items
       const img =
         target.tagName === "IMG"
           ? target
-          : target.closest?.("button, div")?.querySelector?.('img[src*="/images/itemsv2/"][alt]');
-      if (img && img.src?.includes("/images/itemsv2/")) {
-        const code = img.getAttribute("alt") || "";
+          : target.closest?.("button, div")?.querySelector?.(DIALOG_ITEM_IMG_SELECTOR);
+      if (img) {
+        const code = this._dialogItemCodes(dialog).get(img);
         if (code) {
-          this.selectedCode = normalizeItemKey(code);
+          this.selectedCode = code;
           this._renderOrUpdateDialogSummary(dialog, this.lastCraftData);
           return;
         }
@@ -181,6 +236,60 @@ export class CraftOverlayModule {
         this._renderOrUpdateDialogSummary(dialog, this.lastCraftData);
       }
     });
+  }
+
+  /** Map Icon -> Item-Code fuer alle Item-Icons des Dialogs (Skins eingeschlossen). */
+  _dialogItemCodes(dialog) {
+    const imgs = [...dialog.querySelectorAll(DIALOG_ITEM_IMG_SELECTOR)];
+    const codes = resolveCraftDialogCodes(
+      imgs.map((img) => ({ alt: img.getAttribute("alt") || "", src: img.getAttribute("src") || "" })),
+      this._detectDialogRarity(dialog)
+    );
+    const byImg = new Map();
+    imgs.forEach((img, i) => {
+      if (codes[i]) byImg.set(img, codes[i]);
+    });
+    return byImg;
+  }
+
+  /**
+   * Die "?"-Kachel (Random Craft): ein Element ohne Bild, dessen einziger Text "?" ist.
+   * WarEra rendert sie als RandomItemOption neben den Item-Kacheln.
+   */
+  _findRandomTile(dialog) {
+    for (const el of dialog.querySelectorAll("div, span, p")) {
+      if (el.children.length > 0 || (el.textContent || "").trim() !== "?") continue;
+      const tile = el.parentElement;
+      if (!tile || tile.querySelector?.("img")) continue;
+      return tile;
+    }
+    return null;
+  }
+
+  _mountDialogBadge(card, key, summary, tooltipParts, { below = false } = {}) {
+    const { host, shadow } = createShadowHost(`craft-dlg-${key}`);
+    // Die "?"-Kachel ist eine Flex-Zeile mit fester Hoehe: das Badge haengt darunter wie bei den Items.
+    if (below) host.style.cssText = "position:absolute;top:100%;left:0;width:100%;margin-top:2px;";
+    const wrap = document.createElement("div");
+    wrap.style.cssText = "display:flex;flex-direction:column;gap:2px;width:100%;";
+    wrap.title = tooltipParts.filter(Boolean).join(" | ");
+
+    if (summary.randomShortPct) {
+      const topBadge = document.createElement("span");
+      topBadge.className = `we-micro-badge ${summary.randomPositive ? "we-micro-badge--pos" : "we-micro-badge--neg"}`;
+      topBadge.textContent = summary.randomShortPct;
+      wrap.appendChild(topBadge);
+    }
+
+    const bottomBadge = document.createElement("span");
+    bottomBadge.className = `we-micro-badge ${summary.positive ? "we-micro-badge--pos" : "we-micro-badge--neg"}`;
+    bottomBadge.textContent = summary.randomShortPct ? summary.targetedShortPct : summary.shortPct;
+    wrap.appendChild(bottomBadge);
+
+    shadow.appendChild(wrap);
+    card.setAttribute("data-warera-craft-enhanced", "1");
+    card.appendChild(host);
+    this.mountedHosts.push(host);
   }
 
   _renderOrUpdateDialogSummary(dialog, craftData) {
@@ -263,41 +372,31 @@ export class CraftOverlayModule {
       this._bindDialogSelectionListener(dialog);
       this._renderOrUpdateDialogSummary(dialog, craftData);
 
-      const imgs = dialog.querySelectorAll('img[src*="/images/itemsv2/"][alt]');
-      for (const img of imgs) {
+      for (const [img, code] of this._dialogItemCodes(dialog)) {
         const card = img.parentElement?.parentElement || img.parentElement;
         if (!card || card.getAttribute("data-warera-craft-enhanced") === "1") continue;
-        const code = img.getAttribute("alt") || "";
         const item = lookup.get(normalizeItemKey(code));
         const summary = formatCraftSummary(item);
         if (!summary) continue;
-
-        const { host, shadow } = createShadowHost(`craft-dlg-${normalizeItemKey(code)}`);
-        const wrap = document.createElement("div");
-        wrap.style.cssText = "display:flex;flex-direction:column;gap:2px;width:100%;";
-        const tooltipParts = [
+        this._mountDialogBadge(card, normalizeItemKey(code), summary, [
           `${item.name || code}`,
           summary.randomDetail,
           `Gezielt: ${summary.marginText} (${summary.costVsPrice})`
-        ].filter(Boolean);
-        wrap.title = tooltipParts.join(" | ");
+        ]);
+      }
 
-        if (summary.randomShortPct) {
-          const topBadge = document.createElement("span");
-          topBadge.className = `we-micro-badge ${summary.randomPositive ? "we-micro-badge--pos" : "we-micro-badge--neg"}`;
-          topBadge.textContent = summary.randomShortPct;
-          wrap.appendChild(topBadge);
+      // "?"-Kachel: Marge des Random-Crafts der Stufe
+      const rarity = this._detectDialogRarity(dialog);
+      const randomTile = rarity ? this._findRandomTile(dialog) : null;
+      if (randomTile && randomTile.getAttribute("data-warera-craft-enhanced") !== "1") {
+        const rarityItem = craftData?.items?.[normalizeItemKey(rarity)] || null;
+        const summary = formatCraftSummary(rarityItem);
+        if (summary) {
+          this._mountDialogBadge(randomTile, `random-${normalizeItemKey(rarity)}`, summary, [
+            `${rarityItem.name || rarity} · Random`,
+            `${summary.marginText} (${summary.costVsPrice})`
+          ], { below: true });
         }
-
-        const bottomBadge = document.createElement("span");
-        bottomBadge.className = `we-micro-badge ${summary.positive ? "we-micro-badge--pos" : "we-micro-badge--neg"}`;
-        bottomBadge.textContent = summary.randomShortPct ? summary.targetedShortPct : summary.shortPct;
-        wrap.appendChild(bottomBadge);
-
-        shadow.appendChild(wrap);
-        card.setAttribute("data-warera-craft-enhanced", "1");
-        card.appendChild(host);
-        this.mountedHosts.push(host);
       }
       return;
     }
