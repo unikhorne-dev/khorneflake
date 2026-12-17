@@ -1043,6 +1043,9 @@ test("Craft-Dialog erkennt die Stufe an der Ueberschrift ueber der Liste, nicht 
     const tab = tabsGrid.appendChild(node("div"));
     const stack = tab.appendChild(node("div"));
     stack.appendChild(node("span", { text: r }));
+    // Jeder Reiter zeigt Schrott- und Stahl-Kosten mit Icons aus /images/itemsv2/ (#15)
+    const costs = stack.appendChild(node("div"));
+    for (const c of ["scraps", "steel"]) costs.appendChild(node("img", { attrs: { alt: c, src: `/images/itemsv2/${c}.webp` } }));
   }
   const block = dialog.appendChild(node("div"));
   block.appendChild(node("span", { text: "Epic" }));
@@ -1053,18 +1056,29 @@ test("Craft-Dialog erkennt die Stufe an der Ueberschrift ueber der Liste, nicht 
     const box = frame.appendChild(node("div"));
     imgs.push(box.appendChild(node("img", { attrs: { alt: key, src: `/images/skinsv2/${key}.webp?v=5` } })));
   }
-  dialog.textContent = "Craft Mythic Legendary Epic Rare Uncommon Common Epic";
-  dialog.querySelector = (sel) => (sel.includes("/skinsv2/") ? imgs[0] : null);
+  const randomTile = list.appendChild(node("div"));
+  randomTile.appendChild(node("span", { text: "?" }));
+  dialog.textContent = "Craft Mythic Legendary Epic Rare Uncommon Common Epic ?";
+  // Antwortet wie das DOM: alle passenden Knoten in Dokumentreihenfolge.
+  const isImg = (n) => n.tagName === "IMG";
+  const descendants = (root) => root.children.flatMap((c) => [c, ...descendants(c)]);
+  for (const n of all) n.querySelector = (sel) => (sel === "img" ? descendants(n).find(isImg) || null : null);
   dialog.querySelectorAll = (sel) => {
-    if (sel.includes("/skinsv2/")) return imgs;
-    if (sel.includes("/images/itemsv2/")) return [];
-    if (sel.startsWith("h1")) return all.filter((n) => n !== dialog && n.tagName !== "IMG");
-    return [];
+    const nodes = descendants(dialog);
+    if (sel.startsWith("h1") || sel === "div, span, p") return nodes.filter((n) => !isImg(n));
+    return nodes.filter((n) => {
+      if (!isImg(n)) return false;
+      const src = n.getAttribute("src");
+      return (sel.includes("/images/itemsv2/") && src.includes("/images/itemsv2/")) || (sel.includes("/skinsv2/") && src.includes("/skinsv2/"));
+    });
   };
+  dialog.querySelector = (sel) => dialog.querySelectorAll(sel)[0] || null;
 
   const mod = new CraftOverlayModule();
   assert.equal(mod._detectDialogRarity(dialog), "epic");
-  assert.deepEqual([...mod._dialogItemCodes(dialog).values()], ["sniper", "helmet4", "chest4", "boots4", "gloves4", "pants4"]);
+  assert.equal(mod._itemListAnchor(dialog), randomTile);
+  const listCodes = [...mod._dialogItemCodes(dialog)].filter(([img]) => imgs.includes(img)).map(([, code]) => code);
+  assert.deepEqual(listCodes, ["sniper", "helmet4", "chest4", "boots4", "gloves4", "pants4"]);
 });
 
 test("computeSideBattleProjection zaehlt Vertrag nur bei eigener MU in BTC/Hit, sonst moeglich", () => {

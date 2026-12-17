@@ -199,7 +199,7 @@ export class CraftOverlayModule {
     // 2) Fallback: Alleinstehende Ueberschrift (z.B. "Legendary") ueber den Item-Kacheln.
     //    Die Reiter oben tragen dieselben Namen fuer alle Stufen. Es zaehlt deshalb der Text,
     //    der den Kacheln im DOM am naechsten sitzt (WarEra: Ueberschrift und Liste im selben Block).
-    const anchor = typeof dialog.querySelector === "function" ? dialog.querySelector(DIALOG_ITEM_IMG_SELECTOR) : null;
+    const anchor = this._itemListAnchor(dialog);
     let best = null;
     let bestDistance = Infinity;
     const headings = dialog.querySelectorAll("h1, h2, h3, h4, p, div, span");
@@ -222,6 +222,23 @@ export class CraftOverlayModule {
     if (best) return best;
     const textLower = (dialog.textContent || "").toLowerCase();
     return RARITIES.find((r) => textLower.includes(r)) || null;
+  }
+
+  /**
+   * Ein Element aus der Item-Liste der gewaehlten Stufe. Die Reiter oben tragen eigene Icons
+   * (Schrott, Stahl) unter /images/itemsv2/, deshalb zaehlen nur die "?"-Kachel, Skins und Ausruestung.
+   */
+  _itemListAnchor(dialog) {
+    if (typeof dialog.querySelectorAll !== "function") return null;
+    const tile = this._findRandomTile(dialog);
+    if (tile) return tile;
+    for (const img of dialog.querySelectorAll(DIALOG_ITEM_IMG_SELECTOR)) {
+      const code = normalizeItemKey(img.getAttribute("alt") || "");
+      if (isSkinSrc(img.getAttribute("src") || "")) return img;
+      if (/^(?:helmet|chest|pants|gloves|boots)[1-6]$/.test(code)) return img;
+      if (Object.values(WEAPON_BY_RARITY).includes(code)) return img;
+    }
+    return null;
   }
 
   _bindDialogSelectionListener(dialog) {
