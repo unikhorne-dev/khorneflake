@@ -2286,6 +2286,34 @@ test("#3 Kistenbadge: Zerlegewert und Wert zu Verkaufspreisen aus /api/cases/ev"
   setActiveLang("de");
 });
 
+test("#18 Skins: Slot aus dem Namen, Ruestungsstufe nur aus der Kachel", () => {
+  const src = (k) => `/skin-studio/skinsv2/${k}.png?v=1`;
+  const code = (k, rarity) => resolveGearCode(k, src(k), rarity);
+  const slots = { Helmet: "helmet", Chest: "chest", Pants: "pants", Gloves: "gloves", Boots: "boots" };
+  for (const set of ["santa", "rudolph", "knitted"]) {
+    for (const [suffix, slot] of Object.entries(slots)) {
+      assert.equal(code(set + suffix, "epic"), `${slot}4`);
+      assert.equal(code(set + suffix, "common"), `${slot}1`);
+      assert.equal(code(set + suffix, null), null);
+    }
+  }
+  // Eine Ziffer im Skin-Namen ist keine Stufe
+  assert.equal(code("valentinePants2", "legendary"), "pants5");
+  assert.equal(code("valentinePants2", null), null);
+  assert.equal(resolveScrapFloor("valentine_pants2", { uncommon: { floor_btc: 5 } }, src("valentine_pants2")), null);
+  // Kein Slot im Namen
+  assert.equal(code("pumpkinHead", "epic"), null);
+  assert.equal(code("valentineCatEars", "epic"), null);
+  // Waffen haengen nicht an der Kachel
+  for (const [skin, weapon] of [["santaGun2", "gun"], ["santaTank2", "tank"], ["santaJet2", "jet"], ["rudolphSniper", "sniper"]]) {
+    assert.equal(code(skin, null), weapon);
+  }
+  assert.equal(resolveScrapFloor("santaGun2", { uncommon: { floor_btc: 5 } }, src("santaGun2"))?.floor_btc, 5);
+  // Ohne Skin-Bildquelle bleibt alles beim Alten, auch mit bekannter Seltenheit
+  assert.equal(resolveGearCode("santaHelmet", "/images/itemsv2/santaHelmet.png", "epic"), null);
+  assert.equal(resolveGearCode("helmet3", "/images/itemsv2/helmet3.png", "epic"), "helmet3");
+});
+
 test("#2 Inventar-Marktpreise aus /api/craft, Fallback ohne Marktpreis und Saison-Skins ueber Seltenheitsfarbe", async () => {
   setActiveLang("de");
 
@@ -2862,6 +2890,47 @@ test("#2 Inventar-Marktpreise aus /api/craft, Fallback ohne Marktpreis und Saiso
     mod._cachedAt = Date.now();
     await mod.render();
     assert.equal(noPriceTile.tile._appended[2].textContent, "♻ 13.72");
+
+    // #18: Ruestungs-Skins mit Slot aus dem Namen und Stufe aus der Kachel
+    const armorCurve = (price) => ({ prices: { 23: price }, crit: null, ev_sell: 77, median: 77, ev_best: 77 });
+    mod._cachedCraft = {
+      floors: { ...craft.floors, uncommon: { rarity: "uncommon", label: "Uncommon", dismantle_yield: 18, floor_btc: 5 } },
+      market_prices: { helmet4: 77, helmet5: 77, gun: 77 },
+      curves: {
+        helmet4: armorCurve(53.1),
+        chest3: armorCurve(12.0),
+        pants4: armorCurve(60.2),
+        gun: { prices: { 45: 6.5 }, crit: { 10: 1 } }
+      }
+    };
+    const skinBadge = async (alt, rarity, innerText) => {
+      const t = makeWareraTile({ src: `/skin-studio/skinsv2/${alt}.png?v=1`, alt, rarity, innerText });
+      globalThis.document.querySelectorAll = (sel) => (sel.includes("/skin-studio/") ? [t.img] : []);
+      await mod.render();
+      const badge = t.tile._appended[2];
+      if (!badge) return null;
+      return badge.children.length ? badge.children.map((c) => c.textContent) : [badge.textContent];
+    };
+    // 100 %: Preis, Zerlegewert und Urteil in beide Richtungen
+    assert.deepEqual(await skinBadge("santaHelmet", "epic", "23\n100%"), ["Verkauf", "53.1", "♻ 41.2"]);
+    assert.deepEqual(await skinBadge("rudolphChest", "rare", "23\n100%"), ["Schrott", "♻ 13.7", "Markt 12.0"]);
+    // Unter 100 %: kein Urteil
+    assert.deepEqual(await skinBadge("santaHelmet", "epic", "23\n40%"), ["♻ 41.2", "neu 53.1"]);
+    // Die Ziffer im Namen ist keine Stufe: lila Kachel ergibt pants4
+    assert.deepEqual(await skinBadge("valentinePants2", "epic", "23\n100%"), ["Verkauf", "60.2", "♻ 41.2"]);
+    // Kein Slot, keine Kurve, Wurf nicht lesbar oder nicht in der Kurve: nur Zerlegewert, kein Durchschnitt
+    assert.deepEqual(await skinBadge("pumpkinHead", "epic", "23\n100%"), ["♻ 41.20"]);
+    assert.deepEqual(await skinBadge("santaHelmet", "legendary", "23\n100%"), ["♻ 124"]);
+    assert.deepEqual(await skinBadge("santaHelmet", "epic", "100%"), ["♻ 41.20"]);
+    assert.deepEqual(await skinBadge("santaHelmet", "epic", "99\n100%"), ["♻ 41.20"]);
+    // Ohne erkennbare Seltenheit kein Badge
+    assert.equal(await skinBadge("santaHelmet", null, "23\n100%"), null);
+    // Waffen-Skin mit Ziffer am Ende
+    assert.deepEqual(await skinBadge("santaGun2", "uncommon", "45\n10%\n100%"), ["Verkauf", "6.50", "♻ 5.00"]);
+    // Munition mit Skin zeigt nichts
+    for (const ammo of ["rudolphAmmo", "rudolphLightAmmo", "rudolphHeavyAmmo", "wc2026"]) {
+      assert.equal(await skinBadge(ammo, "rare", "120"), null, ammo);
+    }
   } finally {
     setActiveLang("de");
     if (origDoc === undefined) delete globalThis.document;
