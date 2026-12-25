@@ -6,7 +6,13 @@
 
 import { callBackground } from "../bridge.js";
 import { pruneDisconnected } from "../styles.js";
-import { DOM_SELECTORS, SKIN_IMG_SELECTOR, isSkinSrc, normalizeItemKey } from "../../shared/selectors.js";
+import {
+  DOM_SELECTORS,
+  SKIN_IMG_SELECTOR,
+  isSkinSrc,
+  normalizeItemKey,
+  skinSlotFromKey
+} from "../../shared/selectors.js";
 import { tr } from "../../shared/i18n.js";
 
 const SCRAP_BADGE_BASE =
@@ -62,6 +68,9 @@ const SCRAP_NON_EQUIPMENT_KEYS = new Set([
   "gems"
 ]);
 
+// Munitions-Skins enden auf "ammo" (rudolphLightAmmo). Einzige Ausnahme in WarEras Skin-Liste: wc2026.
+const AMMO_SKIN_RE = /(?:ammo\d*|^wc2026)$/;
+
 const SCRAP_RARITY_WORD_RE = /(?:^|[^a-z])(uncommon|common|rare|epic|legendary|mythic)(?:[^a-z]|$)/i;
 // Vanilla-Extract-Border-Klassen von WarEras ItemFrame (2rnlxxhs7998r.css);
 // falls Klassenhashes rotieren, greift direkt der Computed-Style-Check (backgroundImage / borderColor).
@@ -102,8 +111,33 @@ function isNonEquipmentItem(itemCode, srcHint = "") {
   for (const key of candidates) {
     if (SCRAP_NON_EQUIPMENT_KEYS.has(key)) return true;
     if (/^(?:case\d*|(?:light|heavy)_?ammo|cooked_?fish|wooden_?case)$/.test(key)) return true;
+    if (isSkinSrc(srcHint) && AMMO_SKIN_RE.test(key)) return true;
   }
   return false;
+}
+
+/**
+ * Slot eines Saison-Skins aus seinem Namen ("santaHelmet" -> "helmet", "santaGun2" -> "gun").
+ * Ohne Skin-Bildquelle oder ohne Slot im Namen null.
+ */
+function skinSlot(itemCode, srcHint = "") {
+  if (!isSkinSrc(srcHint)) return null;
+  for (const key of buildItemKeyCandidates(itemCode, srcHint)) {
+    const slot = skinSlotFromKey(key);
+    if (slot) return slot;
+  }
+  return null;
+}
+
+/**
+ * Ruestungscode mit Stufe aus einem Schluessel, etwa ["helmet", "4"]. Bei einem Skin zaehlt nur
+ * der volle Item-Code: Eine Ziffer am Skin-Namen (valentinePants2) ist keine Stufe.
+ */
+function matchArmorCode(key, isSkin) {
+  const m = key.match(
+    isSkin ? /^(helmet|chest|pants|gloves|boots)([1-6])$/ : /(?:^|_)(helmet|chest|pants|gloves|boots)([1-6])$/
+  );
+  return m ? [m[1], m[2]] : null;
 }
 
 function positiveCraftPrice(val) {
@@ -336,6 +370,7 @@ export function resolveScrapFloor(itemCode, floors = {}, srcHint = "", fallbackR
   if (!floors) return null;
   if (isNonEquipmentItem(itemCode, srcHint)) return null;
   const candidates = buildItemKeyCandidates(itemCode, srcHint);
+  const isSkin = isSkinSrc(srcHint);
 
   for (const key of candidates) {
     if (floors[key]) return floors[key];
@@ -346,12 +381,15 @@ export function resolveScrapFloor(itemCode, floors = {}, srcHint = "", fallbackR
     if (wMatch && floors[WEAPON_TO_RARITY[wMatch[1]]]) {
       return floors[WEAPON_TO_RARITY[wMatch[1]]];
     }
-    const aMatch = key.match(/(?:^|_)(?:helmet|chest|pants|gloves|boots)([1-6])$/);
-    if (aMatch) {
-      const rarity = TIER_TO_RARITY[Number(aMatch[1]) - 1];
+    const armor = matchArmorCode(key, isSkin);
+    if (armor) {
+      const rarity = TIER_TO_RARITY[Number(armor[1]) - 1];
       if (rarity && floors[rarity]) return floors[rarity];
     }
   }
+
+  const weaponFloor = floors[WEAPON_TO_RARITY[skinSlot(itemCode, srcHint)]];
+  if (weaponFloor) return weaponFloor;
 
   const rarityFallback = normalizeRarityToken(fallbackRarity);
   if (rarityFallback && floors[rarityFallback]) {
@@ -443,19 +481,25 @@ export function formatScrapBadge(floorEntry, marketInfo = null) {
 
 /**
  * Code der Wurfkurve (/api/craft curves) zu einer Inventarkarte, etwa "rifle"
- * oder "chest4". Skins ohne erkennbare Stufe (pumpkinHead) liefern null.
+ * oder "chest4". Bei Skins kommt der Slot aus dem Namen (santaHelmet, santaGun2) und die
+ * Stufe der Ruestung nur aus der Seltenheit der Kachel. Fehlt eines davon (pumpkinHead): null.
  * Exportiert fuer direkte Unit-Tests.
  */
-export function resolveGearCode(itemCode, srcHint = "") {
+export function resolveGearCode(itemCode, srcHint = "", tileRarity = null) {
   const candidates = buildItemKeyCandidates(itemCode, srcHint);
+  const isSkin = isSkinSrc(srcHint);
   for (const key of candidates) {
     if (WEAPON_CODES.includes(key)) return key;
     const wMatch = key.match(/(knife|gun|rifle|sniper|tank|jet)$/);
     if (wMatch) return wMatch[1];
-    const aMatch = key.match(/(?:^|_)(helmet|chest|pants|gloves|boots)([1-6])$/);
-    if (aMatch) return `${aMatch[1]}${aMatch[2]}`;
+    const armor = matchArmorCode(key, isSkin);
+    if (armor) return armor.join("");
   }
-  return null;
+
+  const slot = skinSlot(itemCode, srcHint);
+  if (!slot || WEAPON_CODES.includes(slot)) return slot;
+  const tier = TIER_TO_RARITY.indexOf(normalizeRarityToken(tileRarity)) + 1;
+  return tier > 0 ? `${slot}${tier}` : null;
 }
 
 /**
@@ -631,14 +675,15 @@ export class ScrapOverlayModule {
       if (!card || card.hasAttribute("data-warera-scrap-enhanced")) continue;
 
       const cardText = card.innerText ?? card.textContent ?? "";
+      let tileRarity = null;
       let floorEntry = resolveScrapFloor(code, floors, srcHint);
       if (!floorEntry && !isNonEquipmentItem(code, srcHint)) {
         const canUseFallback =
           isSkinSrc(srcHint) || (!isImg && rawEl.hasAttribute("data-gear-code"));
         if (canUseFallback) {
-          const fallbackRarity = detectInventoryTileRarity(card, rawEl);
-          if (fallbackRarity) {
-            floorEntry = resolveScrapFloor(code, floors, srcHint, fallbackRarity);
+          tileRarity = detectInventoryTileRarity(card, rawEl);
+          if (tileRarity) {
+            floorEntry = resolveScrapFloor(code, floors, srcHint, tileRarity);
           }
         }
       }
@@ -647,7 +692,7 @@ export class ScrapOverlayModule {
         continue;
       }
 
-      const gearCode = resolveGearCode(code, srcHint);
+      const gearCode = resolveGearCode(code, srcHint, tileRarity);
       const curve = gearCode ? craftData?.curves?.[gearCode] : null;
       const rolls = curve ? parseCardRolls(cardText, WEAPON_CODES.includes(gearCode)) : null;
       const verdict = formatVerdictBadge(sellOrScrap(rolls, curve, floorEntry));
