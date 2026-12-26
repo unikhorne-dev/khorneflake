@@ -20,6 +20,18 @@ function getCurrentVersion() {
   }
 }
 
+// Both packages ship the same files, only manifest.json differs. The URL scheme is the fallback.
+function isFirefoxPackage() {
+  try {
+    return (
+      Boolean(chrome.runtime.getManifest()?.browser_specific_settings?.gecko) ||
+      chrome.runtime.getURL("").startsWith("moz-extension://")
+    );
+  } catch {
+    return false;
+  }
+}
+
 async function applyActionBadge(info) {
   try {
     if (!chrome.action?.setBadgeText) return;
@@ -63,7 +75,9 @@ async function getUpdateStatus(settings, force = false) {
   }
 
   try {
-    const info = await fetchLatestExtensionInfo(settings.apiBaseUrl, currentVersion);
+    const info = await fetchLatestExtensionInfo(settings.apiBaseUrl, currentVersion, fetch, {
+      firefox: isFirefoxPackage()
+    });
     cachedUpdateInfo = info;
     await chrome.storage.local.set({ wareraUpdateInfo: info });
     await applyActionBadge(info);

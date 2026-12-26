@@ -720,6 +720,59 @@ test("update-checker vergleicht SemVer sauber und erkennt neue Versionen von /ex
   assert.equal(info.downloadUrl, "https://warera.unikhorne.dev/extension");
 });
 
+test("background.js: update hint uses firefox_version in Firefox and version in Chrome", async () => {
+  const chromeManifest = JSON.parse(fs.readFileSync(path.join(ROOT, "extension", "manifest.json"), "utf8"));
+  const geckoManifest = { ...chromeManifest, browser_specific_settings: { gecko: { id: "khorneflake@unikhorne.dev" } } };
+  const chromeUrl = "chrome-extension://abc/";
+  const mozUrl = "moz-extension://abc/";
+  const split = { version: "0.2.14", firefox_version: "0.2.13" };
+  const same = { version: "0.2.14", firefox_version: "0.2.14" };
+  const cases = [
+    // label, manifest, base URL, installed, latest.json, hint, reported version
+    ["Firefox, unsigned release", geckoManifest, mozUrl, "0.2.13", split, false, "0.2.13"],
+    ["Firefox, signed release", geckoManifest, mozUrl, "0.2.13", same, true, "0.2.14"],
+    ["Firefox, two versions behind", geckoManifest, mozUrl, "0.2.12", split, true, "0.2.13"],
+    ["Firefox, field missing", geckoManifest, mozUrl, "0.2.13", { version: "0.2.14" }, true, "0.2.14"],
+    ["Firefox, detected by manifest only", geckoManifest, chromeUrl, "0.2.13", split, false, "0.2.13"],
+    ["Firefox, detected by URL only", chromeManifest, mozUrl, "0.2.13", split, false, "0.2.13"],
+    ["Chrome, unsigned Firefox release", chromeManifest, chromeUrl, "0.2.13", split, true, "0.2.14"],
+    ["Chrome, signed Firefox release", chromeManifest, chromeUrl, "0.2.13", same, true, "0.2.14"],
+    ["Chrome, up to date", chromeManifest, chromeUrl, "0.2.14", split, false, "0.2.14"]
+  ];
+
+  const origChrome = globalThis.chrome;
+  const origFetch = globalThis.fetch;
+  try {
+    for (const [i, [label, manifest, baseUrl, installed, latest, hint, reported]] of cases.entries()) {
+      let onMessage = null;
+      let badge = null;
+      globalThis.fetch = async () => ({ ok: true, json: async () => latest });
+      globalThis.chrome = {
+        runtime: {
+          getManifest: () => ({ ...manifest, version: installed }),
+          getURL: (p) => baseUrl + p,
+          onMessage: { addListener: (fn) => (onMessage = fn) }
+        },
+        storage: { local: { get: async () => ({}), set: async () => {} } },
+        action: {
+          setBadgeText: async ({ text }) => (badge = text),
+          setBadgeBackgroundColor: async () => {}
+        }
+      };
+      await import(`../extension/background.js?update-hint=${i}`);
+      const res = await new Promise((resolve) => onMessage({ type: "GET_UPDATE_STATUS", force: true }, {}, resolve));
+      assert.equal(res.ok, true, label);
+      assert.equal(res.data.updateAvailable, hint, label);
+      assert.equal(res.data.latestVersion, reported, label);
+      assert.equal(badge, hint ? "NEW" : "", label);
+    }
+  } finally {
+    if (origChrome === undefined) delete globalThis.chrome;
+    else globalThis.chrome = origChrome;
+    globalThis.fetch = origFetch;
+  }
+});
+
 test("CraftOverlayModule arbeitet mit geschlossenem Shadow Root (shadowRoot === null)", () => {
   const origDoc = globalThis.document;
   const createdChildren = [];

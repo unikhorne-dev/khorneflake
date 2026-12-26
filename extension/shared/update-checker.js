@@ -39,7 +39,8 @@ export function isNewerVersion(currentVersion, latestVersion) {
 export async function fetchLatestExtensionInfo(
   apiBaseUrl = "https://warera.unikhorne.dev",
   currentVersion = "0.0.0",
-  fetchImpl = fetch
+  fetchImpl = fetch,
+  { firefox = false } = {}
 ) {
   const base = String(apiBaseUrl || "https://warera.unikhorne.dev").replace(/\/$/, "");
   const url = `${base}/api/extension/latest`;
@@ -52,7 +53,8 @@ export async function fetchLatestExtensionInfo(
     throw new Error(`Update-Check HTTP ${res.status}`);
   }
   const json = await res.json();
-  const latestVersion = String(json?.version || "").trim();
+  // Firefox gets a release only after Mozilla has signed it, so latest.json lists that version separately.
+  const latestVersion = String((firefox && json?.firefox_version) || json?.version || "").trim();
   const downloadUrl =
     typeof json?.download_url === "string" && json.download_url.startsWith("https://")
       ? json.download_url
